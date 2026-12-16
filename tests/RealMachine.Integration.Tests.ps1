@@ -124,7 +124,10 @@ if ($BuiltExePath) {
 }
 
 $document = [pscustomobject][ordered]@{
-    SchemaVersion = 1
+    SchemaVersion = 2
+    Findings = @($coverageScan.Findings | Where-Object { $_ } | Select-Object ProductName,ProductId,Disposition,Confidence,ArtifactType,Name,Path,RegistryPath,Source,Evidence,Signer,SignatureStatus)
+    CoverageNotes = @($coverageScan.Warnings | Where-Object { $_ })
+    ScanComplete = if ($coverageScan) { [bool]$coverageScan.IsComplete } else { $null }
     ComputerName = $env:COMPUTERNAME
     CollectedUtc = [DateTime]::UtcNow.ToString('o')
     ReadOnly = $true

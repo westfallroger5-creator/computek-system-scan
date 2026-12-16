@@ -26,6 +26,22 @@ function New-TestEvidence {
 }
 
 $catalog = Get-CompuTekCatalog -Path $catalogPath
+$sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='AweSun'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'awesun'}).Count -eq 1) 'Recognizes awesun registration'
+$sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='DeskRoll Unattended Access'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'deskroll'}).Count -eq 1) 'Recognizes deskroll registration'
+$sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='Microsoft Remote Help'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'intune-remote-help'}).Count -eq 1) 'Recognizes intune-remote-help registration'
+$sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='TSplus Remote Support'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'tsplus-support'}).Count -eq 1) 'Recognizes tsplus-support registration'
+$sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='SuperOps Agent'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'superops'}).Count -eq 1) 'Recognizes superops registration'
+$sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='Automox Agent'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'automox'}).Count -eq 1) 'Recognizes automox registration'
+$sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='NetBird (private network)'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'netbird'}).Count -eq 1) 'Recognizes netbird registration'
+$sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='Tailscale (private network)'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'tailscale'}).Count -eq 1) 'Recognizes tailscale registration'
 foreach ($relativePath in @(
     'scripts\CompuTek.Scanner.Common.psm1',
     'scripts\RemoteAccessScanAndRemove.ps1',
@@ -43,7 +59,7 @@ Assert-True (@($catalog.products).Count -ge 80) 'Catalog contains at least 80 re
 Assert-True (@($catalog.products.id | Sort-Object -Unique).Count -eq @($catalog.products).Count) 'Catalog product IDs are unique'
 $septemberCatalogAdditions = @('desktopnow','heartbeat-rm','immybot','miradore','monitic','myivo','netviewer','pcanywhere','remotecall','remoteview','servereye','tiflux','turbomeeting')
 Assert-True (@($septemberCatalogAdditions | Where-Object {$_ -notin $catalog.products.id}).Count -eq 0) 'The September signature update retains every reviewed new product family'
-Assert-True ($catalog.catalogVersion -eq '2026.09.02.1' -and @($catalog.managedIdentities.syncro.shopSubdomainSha256).Count -gt 0) 'The updated catalog version preserves the approved CompuTek managed-identity protection'
+Assert-True ($catalog.catalogVersion -eq '2026.12.16.1' -and @($catalog.managedIdentities.syncro.shopSubdomainSha256).Count -gt 0) 'The updated catalog version preserves the approved CompuTek managed-identity protection'
 Assert-True (@($catalog.products | Where-Object {$_.id -in @('gotoassist','goto-opener','team-remote-desktop','vnc-viewer-generic')}).Count -eq 4) 'The signature update does not remove existing GoTo, Store-app, or generic VNC coverage'
 Assert-True (Test-CompuTekTrustedMicrosoftApplication -Path 'C:\Users\Victim\AppData\Local\Microsoft\Teams\current\Teams.exe' -CompanyName 'Microsoft Corporation' -Signer 'CN=Microsoft Corporation' -SignatureStatus 'Valid') 'A valid Microsoft-signed Teams executable in its expected per-user folder is trusted'
 Assert-True (Test-CompuTekTrustedMicrosoftApplication -Path 'C:\Users\Victim\AppData\Local\Microsoft\OneDrive\OneDrive.exe' -CompanyName 'Microsoft Corporation' -Signer 'CN=Microsoft Corporation' -SignatureStatus 'Valid') 'A valid Microsoft-signed OneDrive executable in its expected per-user folder is trusted'
@@ -94,6 +110,8 @@ Assert-True ($moduleSource -match 'Required file coverage under' -and $moduleSou
 Assert-True ($remediationSource.IndexOf('REMEDIATION LOCKED: Required scan coverage is incomplete') -lt $remediationSource.IndexOf('New-RemovalCandidates -Findings $scan.Findings')) 'The initial completeness gate runs before any technician removal candidates are created'
 $coverageClassification = & $scannerModule {
     [pscustomobject]@{
+        UpdateProvider = Test-CompuTekKnownWindowsProtectedCoveragePath -Path (Join-Path $env:ProgramData 'Microsoft\UOPProviders\Microsoft.Windows.Update.AutomaticAppUpdater')
+        OtherProvider = Test-CompuTekKnownWindowsProtectedCoveragePath -Path (Join-Path $env:ProgramData 'Microsoft\UOPProviders\Microsoft.Windows.Update.AutomaticAppUpdaterCopy')
         WindowsDefenderProtected = Test-CompuTekKnownWindowsProtectedCoveragePath -Path (Join-Path $env:ProgramData 'Microsoft\Windows Defender\Scans')
         DefenderForEndpointProtected = Test-CompuTekKnownWindowsProtectedCoveragePath -Path (Join-Path $env:ProgramData 'Microsoft\Windows Defender Advanced Threat Protection\DataCollection')
         CapabilityAccessProtected = Test-CompuTekKnownWindowsProtectedCoveragePath -Path (Join-Path $env:ProgramData 'Microsoft\Windows\CapabilityAccessManager')
@@ -106,6 +124,7 @@ $coverageClassification = & $scannerModule {
         UnknownUserAgentProtected = Test-CompuTekKnownWindowsProtectedCoveragePath -Path 'C:\Users\Mary Ann\AppData\Local\UnknownVendor\HiddenAgent'
     }
 }
+Assert-True ($coverageClassification.UpdateProvider -and -not $coverageClassification.OtherProvider) 'Only the exact protected Windows Update provider is a coverage note'
 Assert-True ($coverageClassification.WindowsDefenderProtected -and $coverageClassification.DefenderForEndpointProtected -and $coverageClassification.CapabilityAccessProtected -and $coverageClassification.MicrosoftSystemDataProtected -and $coverageClassification.MicrosoftFeedsProtected -and $coverageClassification.McAfeeProxyDataProtected -and -not $coverageClassification.OtherMcAfeeFolderProtected -and -not $coverageClassification.HiddenScreenConnectProtected -and -not $coverageClassification.UnknownVendorProtected -and -not $coverageClassification.UnknownUserAgentProtected) 'Only explicit Windows/security-product protected namespaces are non-blocking; hidden or unknown ProgramData/AppData agents still fail closed'
 Assert-True ($moduleSource -match 'supersedesProductIds' -and @($catalog.products | Where-Object {$_.id -eq 'logmein-rescue'}).supersedesProductIds -contains 'logmein') 'A specific LogMeIn Rescue match suppresses the broad LogMeIn family match for the same artifact'
 Assert-True ($remediationSource -match 'Wait-CompuTekTransientVendorCleanup' -and $remediationSource -match 'Waiting for the vendor uninstaller to finish its temporary cleanup before verification') 'Verification waits briefly for self-cleaning vendor uninstallers instead of flagging their temporary removal process as leftover software'
@@ -186,6 +205,10 @@ try {
     Assert-True ((Test-Path -LiteralPath $startupReport.StartupJson) -and (Test-Path -LiteralPath $startupReport.StartupCsv) -and ((Get-Content -LiteralPath $startupReport.StartupCsv -Raw) -match 'SupportAgentUpdate\.cmd')) 'Startup inventory JSON and CSV reports retain the exact Startup item'
 
     $emptyStartupReport = Export-CompuTekScanReport -Scan ([pscustomobject]@{Findings=@();StartupInventory=@()}) -Directory $startupReportDirectory -BaseName 'EmptyStartupTest'
+    Assert-True ((Get-Content $emptyStartupReport.Summary -Raw) -match 'INCOMPLETE OR UNKNOWN') 'Missing scan status does not imply a clean machine'
+    $partial = Export-CompuTekScanReport -Directory $startupReportDirectory -BaseName 'Partial' -Scan ([pscustomobject]@{Findings=@([pscustomobject]@{ProductName='DeskRoll';Disposition='KnownRemoteAccessSoftware';Path='example.exe'});StartupInventory=@();IsComplete=$false;Errors=@('offline')})
+    $body = Get-Content $partial.Summary -Raw
+    Assert-True ($body -match 'DeskRoll' -and $body -match 'offline' -and $body -match 'example.exe') 'Summary preserves findings and collection failures'
     Assert-True ((Test-Path -LiteralPath $emptyStartupReport.StartupCsv) -and ((Get-Content -LiteralPath $emptyStartupReport.StartupCsv -Raw) -match 'StartupReinstallRisk')) 'An empty Startup inventory still produces a readable CSV with column headings'
 } finally {
     $resolvedStartupTestRoot = [IO.Path]::GetFullPath($startupTestRoot)
@@ -260,10 +283,26 @@ Assert-True ($allCatalogFindings.Count -eq @($catalog.products).Count) 'Analysis
 $remediationTokens = $null
 $remediationErrors = $null
 $remediationAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'scripts\RemoteAccessScanAndRemove.ps1'),[ref]$remediationTokens,[ref]$remediationErrors)
-foreach ($functionName in @('Get-CompuTekAttentionReason','Get-CandidateInstallerFiles','Test-FindingIsStandaloneInstallerEvidence','Get-DetectedInstallerFiles','Get-FindingScopePath','Test-FindingIsWindowsHostProcess','Test-FindingIsPassiveSupportEvidence','Get-FindingDetectedVersion','Test-FindingIsIndependentProductCopy','Test-CompuTekManagedInstallationEntry','Test-PathWithinVersionAnchor','New-RemovalCandidates','Split-CompuTekRemovalCandidates','Invoke-FullCandidateRemoval','Remove-CandidateAppxPackages','Get-CandidateFirewallRuleTargets','Remove-CandidateFirewallRules','Get-CandidateRemainingFirewallRules','Test-FindingBelongsToCandidate','Test-CandidateHasKeptProductPeer','ConvertTo-CompuTekCandidateSelection','Test-ProtectedRemediationPath','Test-CompuTekTemporaryPath')) {
+foreach ($functionName in @('Invoke-OfficialUninstall','Get-CompuTekAttentionReason','Get-CandidateInstallerFiles','Test-FindingIsStandaloneInstallerEvidence','Get-DetectedInstallerFiles','Get-FindingScopePath','Test-FindingIsWindowsHostProcess','Test-FindingIsPassiveSupportEvidence','Get-FindingDetectedVersion','Test-FindingIsIndependentProductCopy','Test-CompuTekManagedInstallationEntry','Test-PathWithinVersionAnchor','New-RemovalCandidates','Split-CompuTekRemovalCandidates','Invoke-FullCandidateRemoval','Remove-CandidateAppxPackages','Get-CandidateFirewallRuleTargets','Remove-CandidateFirewallRules','Get-CandidateRemainingFirewallRules','Test-FindingBelongsToCandidate','Test-CandidateHasKeptProductPeer','ConvertTo-CompuTekCandidateSelection','Test-ProtectedRemediationPath','Test-CompuTekTemporaryPath')) {
     $functionAst = @($remediationAst.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName},$true))[0]
     Invoke-Expression $functionAst.Extent.Text
 }
+& {
+    function Write-RemediationLog {}
+    function Invoke-CompuTekUninstallCommand {
+        param($Command)
+        [pscustomobject]@{Success=($Command -eq 'test-uninstall');TimedOut=$false;RebootRequired=$false;ExitCode=0}
+    }
+    foreach ($id in 'awesun','deskroll','intune-remote-help','tsplus-support','superops','automox','netbird','tailscale','goto-resolve') {
+        $product = $catalog.products | Where-Object {$_.id -eq $id}
+        $label = if ($id -eq 'goto-resolve') {'LogMeIn Resolve'} else {$product.name}
+        $record = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName=$label;RegistryPath="Test/$id";QuietUninstallString=' ';UninstallString='test-uninstall'}
+        $hits = @(Find-CompuTekProductMatch -Evidence $record -Catalog $catalog)
+        $result = Invoke-OfficialUninstall ([pscustomobject]@{Findings=@($record)})
+        Assert-True ($hits.Count -eq 1 -and $hits[0].Product.id -eq $id -and $result.Success) "Unique $id match and mocked registered uninstall fallback"
+    }
+}
+
 Assert-True (Test-CompuTekTemporaryPath -Path 'C:\Users\Victim\AppData\Local\Temp\AnyDesk.exe' -Roots @('C:\Users\Victim\AppData\Local\Temp')) 'Product cleanup recognizes a file below an approved temporary root'
 Assert-True (-not (Test-CompuTekTemporaryPath -Path 'C:\Users\Victim\Downloads\AnyDesk.exe' -Roots @('C:\Users\Victim\AppData\Local\Temp'))) 'Product cleanup cannot expand from Temp into Downloads or another user folder'
 Assert-True (-not (Test-CompuTekTemporaryPath -Path 'C:\Users\Victim\AppData\Local\Temp' -Roots @('C:\Users\Victim\AppData\Local\Temp'))) 'Product cleanup cannot delete an entire temporary root'

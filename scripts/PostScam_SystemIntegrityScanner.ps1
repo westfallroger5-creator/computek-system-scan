@@ -145,6 +145,18 @@ function Get-CompuTekPowerShellCommandText {
     return $message
 }
 
+function Get-CompuTekHistorySeverity {
+    param([string]$Line)
+    # Keep standalone local compression as a review lead. Retain higher priority
+    # for compound commands, network destinations, or other suspicious tools.
+    if ($Line -match '^\s*Compress-Archive\s+' -and $Line -match '\s-DestinationPath\s+' -and
+        $Line -notmatch '[;&|()<>\r\n]|\\\\|://|\x60(?!\s*$)' -and
+        ($Line -replace '^\s*Compress-Archive\s+', '') -notmatch $suspiciousCommandRegex) {
+        return 'Review'
+    }
+    return 'High'
+}
+
 function Test-CompuTekGeneratedPowerShellText {
     param([AllowNull()][string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return $false }
@@ -302,6 +314,7 @@ function Get-CompuTekPostScamReviewStep {
     switch ($sample.Category) {
         'SecurityControl' {
             if ($sample.Name -match '^Microsoft Defender detection:') { return 'Open Windows Security > Protection history and match the threat name/ID. Confirm the action still shows remediated. If the affected resource begins CmdLine:, it is a command-line/content detection; it is not proof that the named EXE file was infected. Verify the named application is the expected signed installation; run a current Defender full scan if the activity was unexpected or remediation is not clearly successful.' }
+            if ($sample.Name -eq 'Defender intelligence is outdated') { return 'Update security intelligence in Windows Security and run a new scan.' }
             return 'Review Defender exclusions and protection settings. Remove an unexpected exclusion or re-enable protection only after confirming it is not required by approved security software.'
         }
         'FirewallBackdoor' { return 'Confirm the named program and folder belong to an approved remote-support product. If not, use the Remote-access scan for technician-approved removal, then verify the executable and its inbound firewall rules are gone.' }
@@ -385,7 +398,7 @@ function New-CompuTekPostScamHtmlReport {
     [void]$html.AppendLine(('<section class="cards"><div class="card"><div class="number">{0}</div><div>High-priority groups</div></div><div class="card"><div class="number">{1}</div><div>Review groups</div></div><div class="card"><div class="number">{2}</div><div>Supplemental leads saved</div></div><div class="card"><div class="number">{3}</div><div>Collection failures</div></div><div class="card"><div class="number">{4}</div><div>Coverage notes</div></div></section>' -f $highCount,$mediumCount,$supplemental.Count,$gaps.Count,$coverage.Count))
     [void]$html.AppendLine('<section class="section"><h2>What to do first</h2><ol><li>Review malware detections, disabled security controls, new accounts, remote login keys, and registry/WMI backdoors first.</li><li>Ask the customer or technician whether each remote session and remote-support tool was expected.</li><li>Use the separate Remote-access scan for technician-approved removal; this evidence scan never removes anything.</li><li>If compromise is confirmed, reset important passwords from a known-clean device and review email, banking, router, and account-provider logs.</li></ol></section>')
 
-    [void]$html.AppendLine('<section class="section"><h2>Findings grouped for review</h2>')
+    [void]$html.AppendLine('<section class="section"><h2>Findings grouped for review</h2><button type="button" onclick="document.querySelectorAll(&quot;details&quot;).forEach(function(d){d.open=true})">Expand all for printing</button> <button type="button" onclick="document.querySelectorAll(&quot;details&quot;).forEach(function(d){d.open=false})">Collapse all</button>')
     if ($groups.Count -eq 0) {
         [void]$html.AppendLine('<p>No focused warning groups were produced. Normal inventory and lower-confidence leads remain in the saved supporting files.</p>')
     } else {
@@ -753,19 +766,31 @@ foreach ($event in Get-RecentEvents -LogName 'Microsoft-Windows-Windows Defender
 }
 
 try {
+    $health = Get-MpComputerStatus -ErrorAction Stop
+    if ($health.AMRunningMode -eq 'Normal') {
+        if ($health.DefenderSignaturesOutOfDate -eq $true) {
+            Add-Evidence -Category 'SecurityControl' -Severity 'Medium' -Name 'Defender intelligence is outdated' -Details 'Update security intelligence in Windows Security and run a new scan.' -Source 'Get-MpComputerStatus'
+        }
+        if ($health.RealTimeProtectionEnabled -eq $false) {
+            Add-Evidence -Category 'SecurityControl' -Severity 'High' -Name 'Defender real-time protection is inactive' -Details 'Defender reports normal mode but real-time protection is off. Verify policy and restore protection.' -Source 'Get-MpComputerStatus'
+        }
+    } else { Add-CoverageNote "Defender mode is $($health.AMRunningMode). Verify the active antivirus separately." }
+} catch { Add-CoverageNote "Defender runtime status unavailable. Verify active antivirus manually. $($_.Exception.Message)" }
+
+try {
     $mp = Get-MpPreference -ErrorAction Stop
     foreach ($pair in @(
         @{Name='ExclusionPath';Value=@($mp.ExclusionPath)},
         @{Name='ExclusionProcess';Value=@($mp.ExclusionProcess)},
         @{Name='ExclusionExtension';Value=@($mp.ExclusionExtension)},
-        @{Name='ExclusionIpAddress';Value=@($mp.ExclusionIpAddress)}
+        @{Name='ExclusionIpAddress';Value=@($mp.PSObject.Properties['ExclusionIpAddress'] | Where-Object {$_} | ForEach-Object {$_.Value})}
     )) {
         foreach ($value in @($pair.Value | Where-Object {$_})) {
             Add-Evidence -Category 'SecurityControl' -Severity 'High' -Name "Defender $($pair.Name)" -Details ([string]$value) -Source 'Get-MpPreference'
         }
     }
     foreach ($property in 'DisableRealtimeMonitoring','DisableBehaviorMonitoring','DisableIOAVProtection','DisableScriptScanning','DisableArchiveScanning') {
-        if ($mp.$property -eq $true) {
+        if ($mp.PSObject.Properties[$property] -and $mp.$property -eq $true) {
             Add-Evidence -Category 'SecurityControl' -Severity 'High' -Name "Defender protection disabled: $property" -Details "$property=True" -Source 'Get-MpPreference'
         }
     }
@@ -904,7 +929,7 @@ foreach ($profile in Get-ChildItem (Join-Path $env:SystemDrive 'Users') -Directo
             foreach ($line in Get-Content -LiteralPath $history -ErrorAction Stop) {
                 $lineNumber++
                 if ($line -match $suspiciousCommandRegex) {
-                    Add-Evidence -Category 'SuspiciousExecution' -Severity 'High' -Name 'Suspicious PowerShell history command' -Details ("line {0}: {1}" -f $lineNumber,(Protect-CommandText $line)) -Path $history -User $profile.Name -Source 'PSReadLine'
+                    Add-Evidence -Category 'SuspiciousExecution' -Severity (Get-CompuTekHistorySeverity $line) -Name 'Suspicious PowerShell history command' -Details ("line {0}: {1}" -f $lineNumber,(Protect-CommandText $line)) -Path $history -User $profile.Name -Source 'PSReadLine'
                 }
             }
         } catch { Add-Gap "PowerShell history could not be read: $history" }
@@ -959,7 +984,13 @@ try {
 } catch { Add-Gap "BITS jobs could not be collected: $($_.Exception.Message)" }
 
 try {
-    foreach ($rule in Get-NetFirewallRule -Enabled True -Direction Inbound -Action Allow -ErrorAction Stop) {
+    $rules = @(Get-NetFirewallRule -Enabled True -Direction Inbound -Action Allow -ErrorAction Stop)
+    $ruleNumber = 0
+    foreach ($rule in $rules) {
+        $ruleNumber++
+        if ($ruleNumber -eq 1 -or $ruleNumber % 25 -eq 0 -or $ruleNumber -eq $rules.Count) {
+            Write-Host ("[{0:mm\:ss}] Checking inbound firewall rule {1}/{2}" -f ((Get-Date)-$started),$ruleNumber,$rules.Count) -ForegroundColor Cyan
+        }
         $program = $null
         try { $program = (Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction Stop).Program } catch {}
         $isTrustedApplication = if ($program) { Test-CompuTekTrustedApplication -Path $program } else { $false }

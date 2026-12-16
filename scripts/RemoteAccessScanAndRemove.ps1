@@ -22,7 +22,8 @@
 param(
     [switch]$DeepScan,
     [ValidateRange(1,365)][int]$LookbackDays = 7,
-    [switch]$IncludeHashes
+    [switch]$IncludeHashes,
+    [switch]$ReportOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -112,6 +113,7 @@ if (-not (Test-IsAdministrator)) {
     $argumentList = @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $PSCommandPath),'-LookbackDays',[string]$LookbackDays)
     if ($DeepScan) { $argumentList += '-DeepScan' }
     if ($IncludeHashes) { $argumentList += '-IncludeHashes' }
+    if ($ReportOnly) { $argumentList += '-ReportOnly' }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $argumentList -Verb RunAs
     exit
 }
@@ -973,8 +975,8 @@ function Invoke-OfficialUninstall {
     $allSucceeded = $true
     foreach ($entry in $entries) {
         $attempted = $true
-        $command = if ($entry.QuietUninstallString) { $entry.QuietUninstallString } else { $entry.UninstallString }
-        Write-RemediationLog "Running registered uninstaller for $($entry.DisplayName) ($AttemptLabel): $command" 'Yellow'
+        $command = if (-not [string]::IsNullOrWhiteSpace($entry.QuietUninstallString)) { $entry.QuietUninstallString } else { $entry.UninstallString }
+        Write-RemediationLog "Running registered uninstaller for $($entry.DisplayName) ($AttemptLabel)" 'Yellow'
         try {
             $result = Invoke-CompuTekUninstallCommand -Command $command
             if ($result.TimedOut) {
@@ -1743,6 +1745,21 @@ if (-not $scan.IsComplete) {
     exit 3
 }
 
+if ($ReportOnly) {
+    Write-Host "Read-only inventory | $(@($scan.Findings).Count) observations" -ForegroundColor Cyan
+    $scan.Findings | Group-Object ProductName,ArtifactType | Sort-Object Name | Format-Table Count,Name -Wrap
+    foreach ($note in $scan.Warnings) { Write-Host $note -ForegroundColor Yellow }
+    Write-Host "Summary  $($reportPaths.Summary)"
+    Write-Host "Details  $($reportPaths.Csv)"
+    $viewer = Join-Path $PSScriptRoot 'Review-CompuTek.ps1'
+    if ($env:COMPUTEK_SCANNER_APP -ne '1' -and (Test-Path -LiteralPath $viewer)) {
+        & $viewer -ReportPath $reportPaths.Json
+    } else {
+        Complete-CompuTekRun 'Inventory saved. No removal actions were run.'
+    }
+    exit 0
+}
+
 $installerFindings = @(Get-DetectedInstallerFiles -Findings $scan.Findings)
 if ($installerFindings.Count -gt 0) {
     $installerJsonPath = Join-Path $caseRoot 'DetectedInstallerFiles.json'
@@ -1832,6 +1849,7 @@ foreach ($candidate in $candidates) {
 }
 
 Write-Host "`nReports were saved before any remediation:" -ForegroundColor Cyan
+Write-Host "  $($reportPaths.Summary)" -ForegroundColor Cyan
 Write-Host "  $($reportPaths.Json)" -ForegroundColor DarkGray
 Write-Host "  $($reportPaths.Csv)" -ForegroundColor DarkGray
 Write-Host "  Startup items: $($reportPaths.StartupCsv)" -ForegroundColor DarkGray

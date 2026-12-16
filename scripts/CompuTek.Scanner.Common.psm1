@@ -4,6 +4,7 @@ $script:DefaultCatalogPath = Join-Path $PSScriptRoot 'RemoteAccessSignatures.jso
 $script:CollectorWarnings = New-Object System.Collections.Generic.List[string]
 $script:CollectorFailures = New-Object System.Collections.Generic.List[string]
 
+$script:StageClock = [Diagnostics.Stopwatch]::StartNew()
 function Write-CompuTekScanStage {
     param([Parameter(Mandatory)][string]$Message)
 
@@ -12,7 +13,7 @@ function Write-CompuTekScanStage {
         [Console]::Out.WriteLine($line)
         [Console]::Out.Flush()
     } else {
-        Write-Host $line -ForegroundColor Cyan
+        Write-Host ("[{0:hh\:mm\:ss}] {1}" -f $script:StageClock.Elapsed,$line) -ForegroundColor Cyan
     }
 }
 
@@ -46,6 +47,9 @@ function Test-CompuTekKnownWindowsProtectedCoveragePath {
         return $true
     }
     if ([string]::IsNullOrWhiteSpace($env:ProgramData)) { return $false }
+    # Only the exact Windows Update provider directory, never third-party siblings.
+    $updateProvider = Join-Path $env:ProgramData 'Microsoft\UOPProviders\Microsoft.Windows.Update.AutomaticAppUpdater'
+    if ($normalizedPath.Equals($updateProvider,[StringComparison]::OrdinalIgnoreCase)) { return $true }
     $protectedPrefixes = @(
         'Microsoft\Crypto',
         'Microsoft\Diagnosis',
@@ -594,24 +598,25 @@ function Find-CompuTekProductMatch {
     $fileName = if ($safeFileName) { $safeFileName.ToLowerInvariant() } else { '' }
     $artifactType = [string]$Evidence.ArtifactType
     $textFields = @($name, $displayName, $path, $commandLine, $productName, $description, $packageName)
+    $searchText = $textFields -join [char]0
     $productMatches = @()
 
     foreach ($product in @($Catalog.products)) {
         $reasons = New-Object System.Collections.Generic.List[string]
 
-        foreach ($exe in (ConvertTo-CompuTekArray $product.executables)) {
+        foreach ($exe in $product.executables) {
             if ($fileName -and $fileName -eq ([string]$exe).ToLowerInvariant()) {
                 $reasons.Add("executable:$exe")
             }
         }
-        foreach ($orig in (ConvertTo-CompuTekArray $product.originalFilenames)) {
+        foreach ($orig in $product.originalFilenames) {
             if ($original -and $original -eq ([string]$orig).ToLowerInvariant()) {
                 $reasons.Add("original-filename:$orig")
             }
         }
-        foreach ($alias in (ConvertTo-CompuTekArray $product.aliases)) {
+        foreach ($alias in $product.aliases) {
             $needle = ([string]$alias).ToLowerInvariant()
-            if (-not $needle) { continue }
+            if (-not $needle -or -not $searchText.Contains($needle)) { continue }
             $aliasPattern = '(?i)(?<![a-z0-9])' + ([regex]::Escape($needle)) + '(?![a-z0-9])'
             foreach ($field in $textFields) {
                 if ($field -and $field -match $aliasPattern) {
@@ -621,20 +626,20 @@ function Find-CompuTekProductMatch {
             }
         }
         if ($artifactType -eq 'Service') {
-            foreach ($pattern in (ConvertTo-CompuTekArray $product.servicePatterns)) {
+            foreach ($pattern in $product.servicePatterns) {
                 if ($Evidence.Name -like $pattern -or $Evidence.DisplayName -like $pattern) {
                     $reasons.Add("service:$pattern")
                 }
             }
         }
         if ($artifactType -in @('AppxPackage','StartApp')) {
-            foreach ($pattern in (ConvertTo-CompuTekArray $product.packagePatterns)) {
+            foreach ($pattern in $product.packagePatterns) {
                 if ($Evidence.PackageName -like $pattern -or $Evidence.DisplayName -like $pattern) {
                     $reasons.Add("package:$pattern")
                 }
             }
         }
-        foreach ($pattern in (ConvertTo-CompuTekArray $product.pathPatterns)) {
+        foreach ($pattern in $product.pathPatterns) {
             if ($Evidence.Path -and $Evidence.Path -like $pattern) {
                 $reasons.Add("path:$pattern")
             }
@@ -654,6 +659,10 @@ function Find-CompuTekProductMatch {
         }
     }
 
+    # Resolve registrations also contain the parent brand. Offer one uninstall only.
+    if ($productMatches.Count -gt 1 -and @($productMatches | Where-Object { $_.Product.id -eq 'goto-resolve' }).Count -gt 0) {
+        $productMatches = @($productMatches | Where-Object { $_.Product.id -ne 'logmein' })
+    }
     $specificMatches = @($productMatches | Where-Object {-not [bool](Get-CompuTekPropertyValue $_.Product 'fallbackOnly')})
     if ($specificMatches.Count -gt 0) { return $specificMatches }
     return @($productMatches)
@@ -1147,7 +1156,14 @@ function Get-CompuTekTargetedFileArtifacts {
     $maxDepth = if ($DeepScan) { -1 } else { 5 }
     foreach ($root in @($roots | Sort-Object -Unique)) {
         Write-CompuTekScanStage -Message ("Inspecting files under {0} ({1})" -f $root,$(if($DeepScan){'full depth'}else{'targeted depth'}))
-        foreach ($file in Get-CompuTekCandidateFilesSafe -Root $root -Extensions $extensions -MaxDepth $maxDepth) {
+        $processed = 0
+        $candidates = @(Get-CompuTekCandidateFilesSafe -Root $root -Extensions $extensions -MaxDepth $maxDepth)
+        foreach ($file in $candidates) {
+            Assert-CompuTekNotCancelled
+            $processed++
+            if ($processed -eq 1 -or $processed % 100 -eq 0 -or $processed -eq $candidates.Count) {
+                Write-CompuTekScanStage -Message ("Checking file {0} of {1} under {2}" -f $processed,$candidates.Count,$root)
+            }
             $lowerPath = $file.FullName.ToLowerInvariant()
             $excluded = $false
             foreach ($prefix in $excludedPrefixes) {
@@ -1164,10 +1180,13 @@ function Get-CompuTekTargetedFileArtifacts {
                 Length = $file.Length; CreationTimeUtc = $file.CreationTimeUtc; LastWriteTimeUtc = $file.LastWriteTimeUtc
                 RemediationKind = 'QuarantineFile'
             }
-            $fastMatches = @(Find-CompuTekProductMatch -Catalog $Catalog -Evidence $artifact)
+            # Recent binaries need metadata regardless of the initial filename match.
             $recentExecutable = ($file.Extension -match '^\.(exe|com|dll|msi)$' -and $file.LastWriteTimeUtc -ge $cutoff)
-            $inspectExecutableMetadata = ($file.Extension -match '^\.(exe|com|dll|msi)$' -and ($DeepScan -or $recentExecutable -or $fastMatches.Count -gt 0))
-            if ($fastMatches.Count -eq 0 -and -not $inspectExecutableMetadata) { continue }
+            $inspectExecutableMetadata = ($file.Extension -match '^\.(exe|com|dll|msi)$' -and ($DeepScan -or $recentExecutable))
+            if (-not $inspectExecutableMetadata) {
+                $fastMatches = @(Find-CompuTekProductMatch -Catalog $Catalog -Evidence $artifact)
+                if ($fastMatches.Count -eq 0) { continue }
+            }
 
             if ($file.Extension -match '^\.(exe|com|dll|msi)$') {
                 $artifact = Add-CompuTekFileFields $artifact (Get-CompuTekFileEvidence $file.FullName)
@@ -1328,7 +1347,12 @@ function Invoke-CompuTekRemoteAccessScan {
     }
     Write-CompuTekScanStage -Message ("Step 10 of 10 - analyzing {0} collected artifacts" -f $artifacts.Count)
     $dedupe = @{}
+    $processed = 0
     foreach ($artifact in $artifacts) {
+        $processed++
+        if ($processed % 100 -eq 0 -or $processed -eq $artifacts.Count) {
+            Write-CompuTekScanStage -Message ("Analyzed {0} of {1} artifacts" -f $processed,$artifacts.Count)
+        }
         Assert-CompuTekNotCancelled
         if ($IncludeHashes -and $artifact.Path -and -not $artifact.SHA256 -and (Test-Path -LiteralPath $artifact.Path -PathType Leaf)) {
             $withHash = Get-CompuTekFileEvidence -Path $artifact.Path -IncludeHash
@@ -1462,7 +1486,28 @@ function Export-CompuTekScanReport {
     } else {
         ('"' + ($startupColumns -join '","') + '"') | Set-Content -LiteralPath $startupCsvPath -Encoding UTF8
     }
-    return [pscustomobject]@{Json=$jsonPath;Csv=$csvPath;StartupJson=$startupJsonPath;StartupCsv=$startupCsvPath}
+    $summaryPath = Join-Path $Directory ($BaseName + '.Summary.txt')
+    $complete = Get-CompuTekPropertyValue $Scan 'IsComplete'
+    $summary = @(
+        "CompuTek | $BaseName | $(Get-Date -Format s)"
+        if ($complete -eq $true) { 'Collection complete' } else { 'INCOMPLETE OR UNKNOWN - Review collection errors before clearing this device.' }
+        'Confirm customer authorization and preserve approved management or VPN access before removal.'
+        'An installed tool alone does not establish misuse. Compare the verification scan after cleanup.'
+        ''
+        foreach ($group in @($Scan.Findings | Group-Object ProductName,Disposition | Sort-Object Name)) {
+            "$($group.Name) - $($group.Count) observations"
+            foreach ($item in $group.Group) {
+                $location = Get-CompuTekPropertyValue $item 'Path'
+                if ($location) { "  $location" }
+            }
+        }
+        if (@($Scan.Findings).Count -eq 0) { 'No matching observations.' }
+        foreach ($key in 'Errors','Warnings') {
+            foreach ($note in (Get-CompuTekPropertyValue $Scan $key)) { if ($note) { "$key - $note" } }
+        }
+    )
+    $summary | Set-Content -LiteralPath $summaryPath -Encoding UTF8 -ErrorAction Stop
+    return [pscustomobject]@{Json=$jsonPath;Csv=$csvPath;StartupJson=$startupJsonPath;StartupCsv=$startupCsvPath;Summary=$summaryPath}
 }
 
 function Split-CompuTekUninstallCommand {

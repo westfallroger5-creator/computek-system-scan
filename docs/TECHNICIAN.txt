@@ -1,0 +1,36 @@
+COMPUTEK 1.7.2    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
+
+BEFORE STARTING
+Verify the ZIP SHA-256 against the release message. Extract the entire folder
+to trusted, writable media. Do not merge versions. From a command prompt run
+CompuTek.bat check, then launch CompuTek.bat and approve administrator access.
+Stop on integrity errors. Re-extract a verified copy. Use the BAT entry point.
+
+READ-ONLY TRIAGE
+F   Quick check of loaded-user and machine registrations, processes and
+    services. It misses downloads, dormant files and persistence.
+1   Full targeted inventory. Watch the window title and progress counts.
+2   Seven-day post-scam collection with a local HTML report. Run this before
+    remediation when preserving evidence matters.
+V   View a saved case. Select a number or A for all. O opens post-scam HTML.
+R   Open the private CompuTekData folder. Q exits.
+
+REVIEW PRIORITIES
+Red means investigate first or incomplete coverage. Yellow means active
+processes, services or persistence. Cyan means registered software. Gray means
+files only. Post-scam red and yellow mean high and medium review priority.
+Check errors, coverage notes and supplemental leads. A match alone does not
+prove abuse. An empty scan cannot establish that a machine is clean.
+
+AUTHORIZED REMOVAL ONLY
+3   LIVE opens the interactive removal workflow. Confirm customer permission,
+    backups and an alternate support connection. Verify owner, installation
+    path, version and signer. Never remove your active support agent.
+    Verified managed access stays protected. If ownership is uncertain, Q
+    aborts. KEEP ALL followed by REMOVE NONE retains the reviewed software.
+    Every item needs one decision. R revises decisions. YES executes them.
+    Check the verification report. Reboot if required and run 1 again.
+    Escalate incomplete coverage or remaining tools. Do not force cleanup.
+
+4-6 Technician toolbox, final check and pre-clone may change the machine.
+Keep case files on approved storage. Never redistribute used media or logs.

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.09.02.1",
+  "catalogVersion": "2026.12.16.1",
   "description": "CompuTek remote-access and remote-management software catalog. Product-specific fields are used for identification; broad terms are heuristic-only.",
   "managedIdentities": {
     "syncro": {
@@ -15,6 +15,94 @@
     "unattended access", "rmm agent", "remote management", "support client", "support agent"
   ],
   "products": [
+    {
+      "id": "awesun",
+      "name": "AweSun",
+      "category": "remote-support",
+      "aliases": ["awesun","aweray remote"],
+      "executables": ["awesun.exe"],
+      "originalFilenames": ["awesun.exe"],
+      "servicePatterns": [],
+      "packagePatterns": [],
+      "pathPatterns": []
+    },
+    {
+      "id": "deskroll",
+      "name": "DeskRoll Unattended Access",
+      "category": "remote-support",
+      "aliases": ["deskroll"],
+      "executables": ["deskroll.exe"],
+      "originalFilenames": ["deskroll.exe"],
+      "servicePatterns": [],
+      "packagePatterns": [],
+      "pathPatterns": []
+    },
+    {
+      "id": "intune-remote-help",
+      "name": "Microsoft Remote Help",
+      "category": "remote-support",
+      "aliases": ["microsoft remote help","intune remote help"],
+      "executables": ["remotehelp.exe"],
+      "originalFilenames": ["remotehelp.exe"],
+      "servicePatterns": [],
+      "packagePatterns": [],
+      "pathPatterns": []
+    },
+    {
+      "id": "tsplus-support",
+      "name": "TSplus Remote Support",
+      "category": "remote-support",
+      "aliases": ["tsplus remote support"],
+      "executables": [],
+      "originalFilenames": [],
+      "servicePatterns": [],
+      "packagePatterns": [],
+      "pathPatterns": []
+    },
+    {
+      "id": "superops",
+      "name": "SuperOps Agent",
+      "category": "rmm",
+      "aliases": ["superops agent","superops.ai agent","superopsagent"],
+      "executables": ["superopsagent.exe"],
+      "originalFilenames": ["superopsagent.exe"],
+      "servicePatterns": [],
+      "packagePatterns": [],
+      "pathPatterns": []
+    },
+    {
+      "id": "automox",
+      "name": "Automox Agent",
+      "category": "rmm",
+      "aliases": ["automox"],
+      "executables": ["amagent.exe","amagent-ui.exe"],
+      "originalFilenames": ["amagent.exe","amagent-ui.exe"],
+      "servicePatterns": [],
+      "packagePatterns": [],
+      "pathPatterns": []
+    },
+    {
+      "id": "netbird",
+      "name": "NetBird (private network)",
+      "category": "private-network",
+      "aliases": ["netbird"],
+      "executables": ["netbird.exe","netbird-ui.exe"],
+      "originalFilenames": ["netbird.exe","netbird-ui.exe"],
+      "servicePatterns": [],
+      "packagePatterns": [],
+      "pathPatterns": []
+    },
+    {
+      "id": "tailscale",
+      "name": "Tailscale (private network)",
+      "category": "private-network",
+      "aliases": ["tailscale"],
+      "executables": ["tailscale.exe","tailscaled.exe","tailscale-ipn.exe"],
+      "originalFilenames": ["tailscale.exe","tailscaled.exe","tailscale-ipn.exe"],
+      "servicePatterns": [],
+      "packagePatterns": [],
+      "pathPatterns": []
+    },
     {
       "id": "screenconnect",
       "name": "ConnectWise ScreenConnect / Control",
@@ -134,9 +222,9 @@
     },
     {
       "id": "goto-resolve",
-      "name": "GoTo Resolve",
+      "name": "GoTo Resolve / LogMeIn Resolve",
       "category": "rmm",
-      "aliases": ["goto resolve", "gotoresolve"],
+      "aliases": ["goto resolve", "gotoresolve", "logmein resolve", "logmeinresolve"],
       "executables": ["gotoresolve.exe", "gotoresolveunattended.exe"],
       "originalFilenames": ["gotoresolve.exe"],
       "servicePatterns": ["GoTo Resolve*"],

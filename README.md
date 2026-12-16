@@ -2,9 +2,23 @@
 
 CompuTek's portable Windows program for remote-access review/removal, post-scam evidence collection, and common technician workflows. It can run directly from a USB drive and requests administrator rights when opened.
 
-## Windows application (preferred)
+## BAT and PowerShell edition (preferred)
+
+[Download the v1.7.2 technician ZIP](https://github.com/westfallroger5-creator/computek-system-scan/releases/download/v1.7.2/CompuTek-1.7.2.zip) · [Setup and verification](https://github.com/westfallroger5-creator/computek-system-scan/releases/tag/v1.7.2) · [Technician guide](docs/TECHNICIAN.txt)
+
+This supervised Windows 11 pilot includes live removal. Use the packaged ZIP for field work. The GitHub source archives contain development files.
+
+Version 1.7.2 ships as a Windows PowerShell package. Build with build/Build-TechnicianKit.ps1 and use the packaged CompuTek.bat. The distribution launcher verifies expected script and catalog hashes. Confirm the ZIP hash independently before use. Option 3 requires LIVE before opening the removal workflow. Standalone local Compress-Archive history entries remain in supplemental review.
+
+Run CompuTek.bat from the extracted folder. Keep the launcher and scripts together. F quickly checks registrations, service names and processes. V opens saved results with color-coded priorities. Option 1 creates a read-only inventory and exits before removal decisions. Option 2 runs the seven-day post-scam review. Option 3 starts interactive scan and removal. R opens local reports. Run CompuTek.bat check to validate the package without elevation. Only run trusted copies. Scripts and catalog are editable. Keep private case data separate from distribution files.
+
+## Legacy Windows application
 
 `CompuTekScanner.exe` provides one technician-facing Windows interface for the remote-access scanner, post-scam collector, IT Technician Toolbox, Final System Check, and Pre-Clone Preparation. It embeds the trusted scripts, displays live output and technician questions in one window, and removes the BAT-to-PowerShell launch requirement.
+
+Version 1.7.1 reports file and artifact progress, reduces repeated catalog checks, and includes individual findings and coverage limitations in the local integration JSON. Treat these reports as private. The exact protected Windows Update AutomaticAppUpdater folder is reported as a limitation when inaccessible.
+
+Version 1.7 adds searchable scan output, a Summary.txt file per remote-access report, Defender runtime checks and expandable post-scam reports. Review approved VPN and management software with the customer before selecting removal. NetBird and Tailscale provide network access and their presence alone does not establish remote control. Use the registered uninstaller when available and verify after reboot. Protected agents may require their management console. Keep the standalone EXE in a fresh folder to use its embedded catalog.
 
 Version 1.6 refreshes that interface for store use: controls resize cleanly with Windows display scaling, **Cancel safely** stays in the technician-response row, security scans are numbered in their recommended order, long findings wrap for easier reading, and the prompt/status areas use both plain-language text and color to distinguish running, successful, attention-required, canceled, and failed results.
 
