@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.16.1",
+  "catalogVersion": "2026.12.16.2",
   "description": "CompuTek remote-access and remote-management software catalog. Product-specific fields are used for identification; broad terms are heuristic-only.",
   "managedIdentities": {
     "syncro": {
@@ -15,6 +15,83 @@
     "unattended access", "rmm agent", "remote management", "support client", "support agent"
   ],
   "products": [
+    {
+      "id": "komari-agent",
+      "name": "Komari Monitor / Komari Agent",
+      "category": "rmm",
+      "aliases": ["komari monitor","komari agent","komari-agent"],
+      "executables": ["komari-agent.exe"],
+      "originalFilenames": ["komari-agent.exe"],
+      "servicePatterns": ["Komari Agent*","komari-agent*","Komari Monitor*"],
+      "packagePatterns": ["*Komari*"],
+      "pathPatterns": ["*\\komari\\*","*\\komari-agent*"]
+    },
+    {
+      "id": "net-monitor-employees",
+      "name": "Net Monitor for Employees Professional",
+      "category": "remote-support",
+      "aliases": ["net monitor for employees","networklookout","net monitor employees"],
+      "executables": ["nmep_ctrlagent.exe","nmep_ctrlagentsvc.exe","nmep_console.exe","nmep_agtconfig.exe"],
+      "originalFilenames": ["nmep_ctrlagent.exe","nmep_ctrlagentsvc.exe","nmep_console.exe","nmep_agtconfig.exe"],
+      "servicePatterns": ["Net Monitor for Employees*","NetworkLookout*","nmep_ctrlagentsvc*"],
+      "packagePatterns": ["*Net Monitor for Employees*","*NetworkLookout*"],
+      "pathPatterns": ["*\\networklookout\\*","*\\net monitor for employees\\*"]
+    },
+    {
+      "id": "gorelo-rmm",
+      "name": "Gorelo RMM",
+      "category": "rmm",
+      "aliases": ["gorelo","gorelo rmm"],
+      "executables": ["gorelo.remotemanagement.agent.exe","gorelo.remotemanagement.shell.exe","gorelo.rmm.setup.exe"],
+      "originalFilenames": ["gorelo.remotemanagement.agent.exe","gorelo.remotemanagement.shell.exe","gorelo.rmm.setup.exe"],
+      "servicePatterns": ["Gorelo*"],
+      "packagePatterns": ["*Gorelo*"],
+      "pathPatterns": ["*\\gorelo\\*"]
+    },
+    {
+      "id": "goto-term",
+      "name": "GoToTerm",
+      "category": "rmm",
+      "aliases": ["gototerm","goto term"],
+      "executables": ["gototerm.exe"],
+      "originalFilenames": ["gototerm.exe"],
+      "servicePatterns": ["GoToTerm*","GoTo Term*"],
+      "packagePatterns": ["*GoToTerm*","*GoTo Term*"],
+      "pathPatterns": ["*\\gototerm\\*","*\\goto term\\*"]
+    },
+    {
+      "id": "itarian-rmm",
+      "name": "ITarian RMM / Comodo One",
+      "category": "rmm",
+      "aliases": ["itarian rmm","itarian","comodo one"],
+      "executables": ["itsmservice.exe","itsmagent.exe","itarianremoteaccesssetup.exe","comodoremotecontrol.exe"],
+      "originalFilenames": ["itsmservice.exe","itsmagent.exe","itarianremoteaccesssetup.exe","comodoremotecontrol.exe"],
+      "servicePatterns": ["ITarian*","Comodo One*","ITSMService*"],
+      "packagePatterns": ["*ITarian*","*Comodo One*"],
+      "pathPatterns": ["*\\itarian\\*","*\\comodo\\itsm\\*"]
+    },
+    {
+      "id": "pdq-connect",
+      "name": "PDQ Connect Agent",
+      "category": "rmm",
+      "aliases": ["pdq connect","pdq connect agent","pdqconnectagent","pdq-connect-agent"],
+      "executables": ["pdq-connect-agent.exe"],
+      "originalFilenames": ["pdq-connect-agent.exe"],
+      "servicePatterns": ["PDQ Connect*","PDQConnectAgent*","pdq-connect-agent*"],
+      "packagePatterns": ["*PDQ Connect*"],
+      "pathPatterns": ["*\\pdq\\connect\\*","*\\pdq connect\\*"]
+    },
+    {
+      "id": "pdq-deploy",
+      "name": "PDQ Deploy",
+      "category": "rmm",
+      "aliases": ["pdq deploy","pdqdeploy"],
+      "executables": ["pdqdeploy.exe","pdqdeployrunner.exe"],
+      "originalFilenames": ["pdqdeploy.exe","pdqdeployrunner.exe"],
+      "servicePatterns": ["PDQDeploy*","PDQ Deploy*"],
+      "packagePatterns": ["*PDQ Deploy*"],
+      "pathPatterns": ["*\\admin arsenal\\pdq deploy\\*","*\\pdq deploy\\*"]
+    },
     {
       "id": "awesun",
       "name": "AweSun",

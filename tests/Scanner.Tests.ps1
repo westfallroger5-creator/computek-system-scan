@@ -26,6 +26,32 @@ function New-TestEvidence {
 }
 
 $catalog = Get-CompuTekCatalog -Path $catalogPath
+# Test product-specific metadata independently of the installation name.
+$addedFamilies = @(
+    @('komari-agent','komari-agent.exe','Komari Agent'),
+    @('net-monitor-employees','nmep_ctrlagent.exe','Net Monitor for Employees Agent'),
+    @('gorelo-rmm','Gorelo.RemoteManagement.Agent.exe','Gorelo RMM'),
+    @('goto-term','GoToTerm.exe','GoToTerm'),
+    @('itarian-rmm','ITSMService.exe','ITSMService'),
+    @('pdq-connect','pdq-connect-agent.exe','PDQConnectAgent'),
+    @('pdq-deploy','PDQDeployRunner.exe','PDQDeployRunner-1')
+)
+foreach ($case in $addedFamilies) {
+    foreach ($record in @(
+        (New-TestEvidence @{FileName=$case[1]}),
+        (New-TestEvidence @{FileName='renamed.exe';OriginalFilename=$case[1]}),
+        (New-TestEvidence @{ArtifactType='Service';Name=$case[2]})
+    )) {
+        $hits=@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $record)
+        Assert-True ($hits.Count -eq 1 -and $hits[0].Product.id -eq $case[0]) "Unique $($case[0]) match for $($record.Name) $($record.FileName) $($record.OriginalFilename)"
+    }
+}
+foreach ($neutral in 'winpty-agent.exe','ITSM Service','PDQ Inventory','GoTo Meeting','agent.exe') {
+    $record=New-TestEvidence @{Name=$neutral;FileName=$neutral;OriginalFilename=$neutral}
+    $hits=@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $record)
+    Assert-True (@($hits | Where-Object {$_.Product.id -in ($addedFamilies | ForEach-Object {$_[0]})}).Count -eq 0) "No new product inferred from $neutral alone"
+}
+
 $sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='AweSun'}
 Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $sample | Where-Object {$_.Product.id -eq 'awesun'}).Count -eq 1) 'Recognizes awesun registration'
 $sample = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='DeskRoll Unattended Access'}
@@ -59,7 +85,7 @@ Assert-True (@($catalog.products).Count -ge 80) 'Catalog contains at least 80 re
 Assert-True (@($catalog.products.id | Sort-Object -Unique).Count -eq @($catalog.products).Count) 'Catalog product IDs are unique'
 $septemberCatalogAdditions = @('desktopnow','heartbeat-rm','immybot','miradore','monitic','myivo','netviewer','pcanywhere','remotecall','remoteview','servereye','tiflux','turbomeeting')
 Assert-True (@($septemberCatalogAdditions | Where-Object {$_ -notin $catalog.products.id}).Count -eq 0) 'The September signature update retains every reviewed new product family'
-Assert-True ($catalog.catalogVersion -eq '2026.12.16.1' -and @($catalog.managedIdentities.syncro.shopSubdomainSha256).Count -gt 0) 'The updated catalog version preserves the approved CompuTek managed-identity protection'
+Assert-True ($catalog.catalogVersion -eq '2026.12.16.2' -and @($catalog.managedIdentities.syncro.shopSubdomainSha256).Count -gt 0) 'The updated catalog version preserves the approved CompuTek managed-identity protection'
 Assert-True (@($catalog.products | Where-Object {$_.id -in @('gotoassist','goto-opener','team-remote-desktop','vnc-viewer-generic')}).Count -eq 4) 'The signature update does not remove existing GoTo, Store-app, or generic VNC coverage'
 Assert-True (Test-CompuTekTrustedMicrosoftApplication -Path 'C:\Users\Victim\AppData\Local\Microsoft\Teams\current\Teams.exe' -CompanyName 'Microsoft Corporation' -Signer 'CN=Microsoft Corporation' -SignatureStatus 'Valid') 'A valid Microsoft-signed Teams executable in its expected per-user folder is trusted'
 Assert-True (Test-CompuTekTrustedMicrosoftApplication -Path 'C:\Users\Victim\AppData\Local\Microsoft\OneDrive\OneDrive.exe' -CompanyName 'Microsoft Corporation' -Signer 'CN=Microsoft Corporation' -SignatureStatus 'Valid') 'A valid Microsoft-signed OneDrive executable in its expected per-user folder is trusted'
@@ -293,7 +319,7 @@ foreach ($functionName in @('Invoke-OfficialUninstall','Get-CompuTekAttentionRea
         param($Command)
         [pscustomobject]@{Success=($Command -eq 'test-uninstall');TimedOut=$false;RebootRequired=$false;ExitCode=0}
     }
-    foreach ($id in 'awesun','deskroll','intune-remote-help','tsplus-support','superops','automox','netbird','tailscale','goto-resolve') {
+    foreach ($id in 'awesun','deskroll','intune-remote-help','tsplus-support','superops','automox','netbird','tailscale','goto-resolve','komari-agent','net-monitor-employees','gorelo-rmm','goto-term','itarian-rmm','pdq-connect','pdq-deploy') {
         $product = $catalog.products | Where-Object {$_.id -eq $id}
         $label = if ($id -eq 'goto-resolve') {'LogMeIn Resolve'} else {$product.name}
         $record = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName=$label;RegistryPath="Test/$id";QuietUninstallString=' ';UninstallString='test-uninstall'}

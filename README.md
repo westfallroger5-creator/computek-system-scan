@@ -4,11 +4,13 @@ CompuTek's portable Windows program for remote-access review/removal, post-scam 
 
 ## BAT and PowerShell edition (preferred)
 
-[Download the v1.7.2 technician ZIP](https://github.com/westfallroger5-creator/computek-system-scan/releases/download/v1.7.2/CompuTek-1.7.2.zip) · [Setup and verification](https://github.com/westfallroger5-creator/computek-system-scan/releases/tag/v1.7.2) · [Technician guide](docs/TECHNICIAN.txt)
+[Download the v1.7.3 technician ZIP](https://github.com/westfallroger5-creator/computek-system-scan/releases/download/v1.7.3/CompuTek-1.7.3.zip) · [Setup and verification](https://github.com/westfallroger5-creator/computek-system-scan/releases/tag/v1.7.3) · [Technician guide](docs/TECHNICIAN.txt)
 
 This supervised Windows 11 pilot includes live removal. Use the packaged ZIP for field work. The GitHub source archives contain development files.
 
-Version 1.7.2 ships as a Windows PowerShell package. Build with build/Build-TechnicianKit.ps1 and use the packaged CompuTek.bat. The distribution launcher verifies expected script and catalog hashes. Confirm the ZIP hash independently before use. Option 3 requires LIVE before opening the removal workflow. Standalone local Compress-Archive history entries remain in supplemental review.
+Version 1.7.3 adds Komari Agent, Net Monitor for Employees, Gorelo RMM, GoToTerm, ITarian, PDQ Connect and PDQ Deploy to the shared catalog (95 entries). Seeing winpty-agent.exe alone does not identify Net Monitor.
+
+Version 1.7.3 ships as a Windows PowerShell package. Build with build/Build-TechnicianKit.ps1 and use the packaged CompuTek.bat. The distribution launcher verifies expected script and catalog hashes. Confirm the ZIP hash independently before use. Option 3 requires LIVE before opening the removal workflow. Standalone local Compress-Archive history entries remain in supplemental review.
 
 Run CompuTek.bat from the extracted folder. Keep the launcher and scripts together. F quickly checks registrations, service names and processes. V opens saved results with color-coded priorities. Option 1 creates a read-only inventory and exits before removal decisions. Option 2 runs the seven-day post-scam review. Option 3 starts interactive scan and removal. R opens local reports. Run CompuTek.bat check to validate the package without elevation. Only run trusted copies. Scripts and catalog are editable. Keep private case data separate from distribution files.
 

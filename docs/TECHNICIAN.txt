@@ -1,4 +1,4 @@
-COMPUTEK 1.7.2    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
+COMPUTEK 1.7.3    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
 
 BEFORE STARTING
 Verify the ZIP SHA-256 against the release message. Extract the entire folder
