@@ -23,7 +23,8 @@ param(
     [switch]$DeepScan,
     [ValidateRange(1,365)][int]$LookbackDays = 7,
     [switch]$IncludeHashes,
-    [switch]$ReportOnly
+    [switch]$ReportOnly,
+    [switch]$ReviewFirst
 )
 
 $ErrorActionPreference = 'Stop'
@@ -114,6 +115,7 @@ if (-not (Test-IsAdministrator)) {
     if ($DeepScan) { $argumentList += '-DeepScan' }
     if ($IncludeHashes) { $argumentList += '-IncludeHashes' }
     if ($ReportOnly) { $argumentList += '-ReportOnly' }
+    if ($ReviewFirst) { $argumentList += '-ReviewFirst' }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $argumentList -Verb RunAs
     exit
 }
@@ -1743,6 +1745,26 @@ if (-not $scan.IsComplete) {
     Write-CompuTekResultReason -Message (Get-CompuTekAttentionReason -VerificationErrors @($scan.Errors))
     Complete-CompuTekRun 'Scan incomplete - remediation was blocked and technician attention is required.' Yellow
     exit 3
+}
+
+if ($ReviewFirst -and -not $ReportOnly) {
+    $viewer = Join-Path $PSScriptRoot 'Review-CompuTek.ps1'
+    Write-Host "Inventory saved to $($reportPaths.Json)" -ForegroundColor Cyan
+    & $viewer -ReportPath $reportPaths.Json -NonInteractive
+    if (@($scan.Findings).Count -eq 0) {
+        Complete-CompuTekRun 'No removal candidates. Inventory saved.'
+        exit 0
+    }
+    do {
+        Write-Host 'Use this scan for removal only with authorization and alternate access.' -ForegroundColor Yellow
+        $next = Read-CompuTekInput 'V for inventory details, LIVE for removal review, Enter or Q to finish without changes'
+        if ($next -eq 'V') { & $viewer -ReportPath $reportPaths.Json }
+    } while ($next -eq 'V')
+    if ($next -ne 'LIVE') {
+        Write-Host 'Inventory saved. No changes made.' -ForegroundColor Green
+        exit 0
+    }
+    Write-Host 'Using this scan. Choose by the new installation numbers below.' -ForegroundColor Cyan
 }
 
 if ($ReportOnly) {

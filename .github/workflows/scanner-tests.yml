@@ -22,9 +22,13 @@ jobs:
         shell: powershell
         run: .\tests\RemovalStatus.Tests.ps1
 
+      - name: Check individual fix approvals
+        shell: powershell
+        run: .\tests\Approval.Tests.ps1
+
       - name: Build and verify the BAT and PowerShell technician kit
         shell: powershell
         run: |
           .\build\Build-TechnicianKit.ps1 -OutputDirectory "$env:RUNNER_TEMP\Kit"
-          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\Kit\CompuTek-1.7.4.zip" -DestinationPath "$env:RUNNER_TEMP\Extracted Kit"
-          .\tests\TechnicianKit.Tests.ps1 -PackageDirectory "$env:RUNNER_TEMP\Extracted Kit\CompuTek-1.7.4"
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP\Kit\CompuTek-1.7.5.zip" -DestinationPath "$env:RUNNER_TEMP\Extracted Kit"
+          .\tests\TechnicianKit.Tests.ps1 -PackageDirectory "$env:RUNNER_TEMP\Extracted Kit\CompuTek-1.7.5"

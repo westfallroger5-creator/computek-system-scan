@@ -1,13 +1,13 @@
 <#
  PostScam_SystemIntegrityScanner.ps1
 
- Read-only post-scam evidence collection for Windows workstations.
+ Post-scam evidence collection with optional, individually approved fixes for Windows workstations.
  This script does not claim to prove which files were stolen. It gathers the local
  evidence Windows still has: remote-access artifacts, persistence, remote sessions,
  account changes, suspicious execution, Defender changes, active connections,
  possible transfer/staging artifacts, recent-file links, and file-access audit events.
 
- No services, files, tasks, accounts, firewall rules, or registry values are changed.
+ Collection is read-only. Only -OfferFixes enables prompts after evidence export.
 #>
 
 [CmdletBinding()]
@@ -15,11 +15,93 @@ param(
     [ValidateRange(1,365)][int]$LookbackDays = 7,
     [switch]$DeepScan,
     [switch]$IncludeFileHashes,
-    [switch]$ExtendedForensics
+    [switch]$ExtendedForensics,
+    [switch]$OfferFixes
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+function Get-ReviewedRule {
+    param($Fix)
+    $rules = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name $Fix.Name -ErrorAction Stop)
+    if ($rules.Count -ne 1 -or $rules[0].Name -cne $Fix.Name -or $rules[0].DisplayName -cne $Fix.DisplayName -or
+        $rules[0].Direction -ne 'Inbound' -or $rules[0].Action -ne 'Allow' -or [string]$rules[0].Profile -ne $Fix.Profile) {
+        throw 'The local firewall rule changed or is ambiguous.'
+    }
+    $filters = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rules[0] -ErrorAction Stop)
+    if ($filters.Count -ne 1 -or $filters[0].Program -ne $Fix.Program) { throw 'The application path changed.' }
+    return $rules[0]
+}
+
+function Invoke-ReviewedPostScamFix {
+    param($Fix)
+    switch ($Fix.Kind) {
+        'Firewall' {
+            $rule=Get-ReviewedRule $Fix
+            if ($rule.Enabled -ne 'True') { throw 'Rule is no longer enabled.' }
+            Disable-NetFirewallRule -InputObject $rule -Confirm:$false -ErrorAction Stop | Out-Null
+            if ((Get-ReviewedRule $Fix).Enabled -ne 'False') { throw 'Could not verify the rule was disabled.' }
+        }
+        'Proxy' {
+            $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+            $current=Get-ItemProperty -LiteralPath $key -ErrorAction Stop
+            if ($current.ProxyEnable -ne 1 -or $current.ProxyServer -cne $Fix.Server -or
+                $current.AutoConfigURL -cne $Fix.Pac -or [Security.Principal.WindowsIdentity]::GetCurrent().Name -ne $Fix.Name) {
+                throw 'The user or proxy configuration changed.'
+            }
+            Set-ItemProperty -LiteralPath $key -Name ProxyEnable -Value 0 -ErrorAction Stop
+            if ((Get-ItemProperty -LiteralPath $key -Name ProxyEnable -ErrorAction Stop).ProxyEnable -ne 0) {
+                throw 'Could not verify the manual proxy setting.'
+            }
+        }
+        default { throw 'Unsupported change.' }
+    }
+}
+
+function Show-PostScamFixes {
+    param($Items,[string]$Directory)
+    if (-not $Items.Count) { Write-Host 'No supported fixes for these findings.' -ForegroundColor Cyan; return }
+    $journal=Join-Path $Directory 'FixDecisions.jsonl'
+    Write-Host "Evidence saved before changes. Decisions and results: $journal" -ForegroundColor Cyan
+    Write-Host 'Check authorization and alternate access. These changes can interrupt networking or approved support.' -ForegroundColor Yellow
+    if ($script:Gaps.Count) { Write-Host 'Coverage incomplete. Review gaps before acting. Only individually collected settings appear here.' -ForegroundColor Yellow }
+    $review = Read-CompuTekInput 'Type REVIEW to consider individual fixes or press Enter to finish without changes'
+    if ($review -ne 'REVIEW') { return }
+    $number=0
+    foreach ($fix in $Items) {
+        $number++
+        if ($fix.Kind -eq 'Firewall') {
+            $action="Disable local inbound allow rule '$($fix.DisplayName)' [$($fix.Name)] on $($fix.Profile) for $($fix.Program)"
+            $undo="Re-enable this exact rule in Windows Defender Firewall with Advanced Security."
+        } elseif ($fix.Kind -eq 'Proxy') {
+            $action="Turn off the manual proxy for $($fix.Name) ($($fix.Server)). Keep the saved server and PAC settings."
+            $undo='Turn Use a proxy server back on in Windows proxy settings for this user. Restart affected apps if needed.'
+        } else { continue }
+        Write-Host "[$number/$($Items.Count)] $action" -ForegroundColor Yellow
+        Write-Host "To undo: $undo" -ForegroundColor Gray
+        $answer=Read-CompuTekInput "Type FIX $number for this change only, Enter to skip, or Q to stop"
+        $record=[ordered]@{TimeUtc=[DateTime]::UtcNow.ToString('o');Operator=[Security.Principal.WindowsIdentity]::GetCurrent().Name;Number=$number;Action=$action;Undo=$undo;Status='Skipped'}
+        if ($answer -eq 'Q' -or $null -eq $answer) { $record.Status='Stopped' }
+        if ($answer -eq "FIX $number") { $record.Status='Approved' }
+        $record | ConvertTo-Json -Compress | Add-Content -LiteralPath $journal -Encoding UTF8 -ErrorAction Stop
+        if ($record.Status -eq 'Stopped') { break }
+        if ($record.Status -ne 'Approved') { Write-Host 'Skipped. No change.'; continue }
+        try {
+            Invoke-ReviewedPostScamFix $fix
+            $record.Status='Verified'
+            Write-Host "Verified change $number." -ForegroundColor Green
+        } catch {
+            $record.Status='Unverified'
+            $record['Error']=$_.Exception.Message
+            Write-Host "Change $number could not be verified. Check the setting manually. $_" -ForegroundColor Red
+            $script:fixFailed=$true
+        }
+        $record.TimeUtc=[DateTime]::UtcNow.ToString('o')
+        $record | ConvertTo-Json -Compress | Add-Content -LiteralPath $journal -Encoding UTF8 -ErrorAction Stop
+    }
+    Write-Host 'The HTML report reflects the original state. Check connectivity and rescan after changes.' -ForegroundColor Cyan
+}
 
 function Read-CompuTekInput {
     param([Parameter(Mandatory)][string]$Prompt)
@@ -52,6 +134,7 @@ if (-not (Test-IsAdministrator)) {
     if ($DeepScan) { $arguments += '-DeepScan' }
     if ($IncludeFileHashes) { $arguments += '-IncludeFileHashes' }
     if ($ExtendedForensics) { $arguments += '-ExtendedForensics' }
+    if ($OfferFixes) { $arguments += '-OfferFixes' }
     Start-Process powershell.exe -ArgumentList $arguments -Verb RunAs
     exit
 }
@@ -67,6 +150,7 @@ trap [OperationCanceledException] {
     exit 6
 }
 
+$fixes = New-Object System.Collections.Generic.List[object]
 $started = Get-Date
 $cutoff = $started.AddDays(-1 * [Math]::Abs($LookbackDays))
 $timestamp = $started.ToString('yyyyMMdd_HHmmss')
@@ -996,6 +1080,10 @@ try {
         $isTrustedApplication = if ($program) { Test-CompuTekTrustedApplication -Path $program } else { $false }
         $isUserWritableProgram = ($program -and (Test-CompuTekUserWritablePath $program) -and -not $isTrustedApplication)
         if ($isUserWritableProgram) {
+            if ($OfferFixes -and $rule.PolicyStoreSourceType -eq 'Local' -and $rule.Name -and
+                -not [Management.Automation.WildcardPattern]::ContainsWildcardCharacters($rule.Name)) {
+                $fixes.Add([pscustomobject]@{Kind='Firewall';Name=$rule.Name;DisplayName=$rule.DisplayName;Program=$program;Profile=[string]$rule.Profile})
+            }
             Add-Evidence -Category 'FirewallBackdoor' -Severity 'High' -Name $rule.DisplayName -Details ("action={0}; profile={1}; program={2}" -f $rule.Action,$rule.Profile,$program) -Path $program -Source 'Windows Firewall' -Data $rule
         } elseif ($rule.DisplayName -match $remoteRegex) {
             Add-Evidence -Category 'RemoteAccessConfiguration' -Severity 'Review' -Name $rule.DisplayName -Details ("Enabled inbound remote-support rule; action={0}; profile={1}; program={2}" -f $rule.Action,$rule.Profile,$program) -Path $program -Source 'Windows Firewall' -Data $rule
@@ -1012,6 +1100,9 @@ try {
     $winHttpProxy = (& netsh winhttp show proxy | Out-String).Trim()
     $userProxy = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue | Select-Object ProxyEnable,ProxyServer,AutoConfigURL
     [pscustomobject]@{WinHttp=$winHttpProxy;CurrentUser=$userProxy} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $caseRoot 'ProxyConfiguration.json') -Encoding UTF8
+    if ($OfferFixes -and $userProxy.ProxyEnable -eq 1 -and $userProxy.ProxyServer) {
+        $fixes.Add([pscustomobject]@{Kind='Proxy';Name=[Security.Principal.WindowsIdentity]::GetCurrent().Name;Server=$userProxy.ProxyServer;Pac=$userProxy.AutoConfigURL})
+    }
     if ($userProxy.ProxyEnable -eq 1 -or $userProxy.AutoConfigURL) {
         Add-Evidence -Category 'NetworkConfiguration' -Severity 'Medium' -Name 'User proxy configuration is enabled' -Details ("server={0}; PAC={1}" -f $userProxy.ProxyServer,$userProxy.AutoConfigURL) -Source 'Registry'
     }
@@ -1258,6 +1349,12 @@ if ($env:COMPUTEK_SCANNER_APP -eq '1') {
     } catch {
         Write-Host "The report could not be opened automatically. Open this file: $htmlReportPath" -ForegroundColor Yellow
     }
+}
+$script:fixFailed=$false
+if ($OfferFixes) { Show-PostScamFixes -Items $fixes -Directory $caseRoot }
+if ($script:fixFailed) {
+    Complete-CompuTekRun 'Attention required. Review FixDecisions.jsonl and collection gaps before further work.'
+    exit 8
 }
 if ($script:Gaps.Count -gt 0) {
     $gapSummary = @($script:Gaps | Select-Object -First 3) -join '; '

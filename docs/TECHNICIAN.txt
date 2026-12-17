@@ -1,4 +1,4 @@
-COMPUTEK 1.7.4    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
+COMPUTEK 1.7.5    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
 
 BEFORE STARTING
 Verify the ZIP SHA-256 against the release message. Extract the entire folder
@@ -6,14 +6,35 @@ to trusted, writable media. Do not merge versions. From a command prompt run
 CompuTek.bat check, then launch CompuTek.bat and approve administrator access.
 Stop on integrity errors. Re-extract a verified copy. Use the BAT entry point.
 
-READ-ONLY TRIAGE
-F   Quick check of loaded-user and machine registrations, processes and
+SCAN AND REVIEW
+F   Fast check of loaded-user and machine registrations, processes and
     services. It misses downloads, dormant files and persistence.
-1   Full targeted inventory. Watch the window title and progress counts.
-2   Seven-day post-scam collection with a local HTML report. Run this before
-    remediation when preserving evidence matters.
+1   Scan once and save the targeted inventory. Enter V for details and press
+    Enter to return. At the LIVE prompt press Enter or Q to finish without
+    changes. LIVE opens removal review using the same scan. Use the new
+    installation numbers shown there, not the inventory group numbers.
+    The scanner performs a separate verification scan after removal.
+2   Collect seven days of post-scam evidence before making changes. Read the
+    report and any coverage gaps. See OPTIONAL FIXES below.
 V   View a saved case. Select a number or A for all. O opens post-scam HTML.
+    Saved reports cannot authorize fixes or removal.
 R   Open the private CompuTekData folder. Q exits.
+4-6 Technician toolbox, final check and pre-clone can change the machine.
+
+OPTIONAL FIXES AFTER OPTION 2
+Press Enter to finish without changes. REVIEW lists supported changes one
+at a time. FIX 1 approves only item 1. Use the displayed number for each
+new approval. Enter skips, Q stops. Stopping leaves prior approvals in effect.
+Verify ownership and alternate access before changing network settings.
+- Disable a flagged local inbound allow rule for a user-writable application.
+  Re-enable that exact rule in Windows Defender Firewall to undo.
+- Turn off the manual proxy for the displayed Windows account. This keeps
+  the server and automatic configuration URL. Re-enable the manual proxy
+  in Windows Settings to undo. Restart affected apps and test connectivity.
+Skip managed settings or the wrong user. Other findings need manual review.
+The HTML is the original snapshot. FixDecisions.jsonl in the case folder
+records approvals, skips, checks and undo guidance. Verify incomplete changes
+manually. A successful setting check does not resolve other collection gaps.
 
 REVIEW PRIORITIES
 Red means investigate first or incomplete coverage. Yellow means active
@@ -52,7 +73,7 @@ for automated removal, enter KEEP 1, then REMOVE 2. Check the proposed list.
 If a manual item shows REMOVE, enter R and correct it. Q cancels.
 
 AUTHORIZED REMOVAL ONLY
-3   LIVE opens the interactive removal workflow. Confirm customer permission,
+1   LIVE opens the interactive removal workflow. Confirm customer permission,
     backups and an alternate support connection. Verify owner, installation
     path, version and signer. Never remove your active support agent.
     Verified managed access stays protected. If ownership is uncertain, Q
@@ -61,5 +82,4 @@ AUTHORIZED REMOVAL ONLY
     Check the verification report. Reboot if required and run 1 again.
     Escalate incomplete coverage or remaining tools. Do not force cleanup.
 
-4-6 Technician toolbox, final check and pre-clone may change the machine.
 Keep case files on approved storage. Never redistribute used media or logs.

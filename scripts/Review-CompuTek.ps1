@@ -107,6 +107,20 @@ if ($ReportPath -like '*.html') {
             Write-Host ("[{0}] {1}  |  {2} ({3})" -f $item.Severity,$item.Category,$item.Name,$item.Occurrences) -ForegroundColor $color
         }
     }
+    $journal=Join-Path $dir 'FixDecisions.jsonl'
+    if (Test-Path -LiteralPath $journal) {
+        Write-Host 'Post-scan actions | HTML shows the original evidence' -ForegroundColor Cyan
+        try {
+            $events=@(Get-Content -LiteralPath $journal -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json -ErrorAction Stop })
+            foreach ($group in ($events | Group-Object Number)) {
+                $last=$group.Group[-1]
+                $color=if ($last.Status -eq 'Verified') {'Green'} elseif ($last.Status -in 'Unverified','Approved') {'Red'} else {'Gray'}
+                $label=if ($last.Status -eq 'Approved') {'Approved, outcome unknown'} else {$last.Status}
+                Write-Host ("[{0}] {1}" -f $label,$last.Action) -ForegroundColor $color
+                if ($color -ne 'Gray') { Write-Host $last.Undo }
+            }
+        } catch { Write-Host "Incomplete action log. Review $journal manually." -ForegroundColor Yellow }
+    }
     if (-not $NonInteractive -and (Read-Host 'Press O for the full HTML report or Enter to return') -eq 'O') { Invoke-Item -LiteralPath $ReportPath }
     exit 0
 }

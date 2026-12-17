@@ -19,7 +19,6 @@ $tools = @{
     'V'='Review-CompuTek.ps1'
     '1'='RemoteAccessScanAndRemove.ps1'
     '2'='PostScam_SystemIntegrityScanner.ps1'
-    '3'='RemoteAccessScanAndRemove.ps1'
     '4'='IT_Technician_Toolbox.ps1'
     '5'='FinalSystemCheck_CompuTek.ps1'
     '6'='PreClone.ps1'
@@ -36,7 +35,7 @@ if ($Check) {
     }
     Import-Module (Join-Path $folder 'CompuTek.Scanner.Common.psm1') -Force
     $catalog = Get-CompuTekCatalog -Path (Join-Path $folder 'RemoteAccessSignatures.json')
-    Write-Host "CompuTek 1.7.4 | Scripts parsed | $($catalog.products.Count) catalog entries"
+    Write-Host "CompuTek 1.7.5 | Scripts parsed | $($catalog.products.Count) catalog entries"
     exit 0
 }
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -48,13 +47,12 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 $env:COMPUTEK_SCANNER_PORTABLE_ROOT = $PSScriptRoot
 $env:COMPUTEK_SCANNER_APP = $null
 while ($true) {
-    Write-Host "`n  COMPUTEK    /    TECHNICIAN TOOLS    /    1.7.4" -ForegroundColor Cyan
+    Write-Host "`n  COMPUTEK    /    TECHNICIAN TOOLS    /    1.7.5" -ForegroundColor Cyan
     Write-Host "  $env:COMPUTERNAME    |    Administrator`n"
     Write-Host '  F   Fast check    | registrations, services, processes' -ForegroundColor Green
     Write-Host '  V   View results  | open a saved report without scanning' -ForegroundColor Cyan
-    Write-Host '  1   Remote access inventory    (read only)'
-    Write-Host '  2   Post-scam integrity review (read only)'
-    Write-Host '  3   Scan and review removal    (interactive)' -ForegroundColor Yellow
+    Write-Host '  1   Remote access scan     | review, then optional removal' -ForegroundColor Cyan
+    Write-Host '  2   Post-scam integrity    | evidence, then optional fixes' -ForegroundColor Cyan
     Write-Host '  4   Technician toolbox'
     Write-Host '  5   Final system check'
     Write-Host '  6   Pre-clone preparation'
@@ -69,11 +67,8 @@ while ($true) {
     if (-not $tools.ContainsKey($choice)) { continue }
     Assert-ReleaseFiles
     $options = @()
-    if ($choice -eq '3') {
-        Write-Host 'LIVE REMOVAL | Verify authorization and protect the active support connection.' -ForegroundColor Yellow
-        if ((Read-Host 'Type LIVE to continue or Enter to return') -ne 'LIVE') { continue }
-    }
-    if ($choice -eq '1') { $options += '-ReportOnly' }
+    if ($choice -eq '1') { $options += '-ReviewFirst' }
+    if ($choice -eq '2') { $options += '-OfferFixes' }
     if ($choice -eq 'F') { $options += '-Quick' }
     $scriptPath = Join-Path $folder $tools[$choice]
     if ($choice -in '1','2','F') {
