@@ -1846,6 +1846,7 @@ foreach ($candidate in $candidates) {
     $displayClass = if ($candidate.IsUnknown) {$highest} else {'Review'}
     Write-Host ("{0,2}. [{1}] {2}" -f $candidate.Index,$displayClass,$candidate.Name) -ForegroundColor $(if($candidate.IsUnknown -and $highest -eq 'High'){'Red'}elseif($candidate.IsUnknown){'Yellow'}else{'Cyan'})
     Show-CandidateSummary $candidate
+    Write-CompuTekRemovalStatus -Findings $candidate.Findings
 }
 
 Write-Host "`nReports were saved before any remediation:" -ForegroundColor Cyan
@@ -1886,6 +1887,11 @@ while ($true) {
         $keepNumbers = @(ConvertTo-CompuTekCandidateSelection -Text $keepAnswer -Maximum $candidates.Count -ExpectedAction KEEP)
 
         while ($true) {
+            Write-Host 'Vendor uninstall status | Confirm permission even for VERIFIED items. REMOVE ALL includes manual items.' -ForegroundColor Cyan
+            foreach ($item in $candidates) {
+                if ($keepNumbers -contains $item.Index) { continue }
+                Write-CompuTekRemovalStatus -Findings $item.Findings -Prefix ("{0,2}. {1} " -f $item.Index,$item.Name) -Compact
+            }
             $removeAnswer = Read-CompuTekInput 'Which agent numbers should be removed? Type REMOVE numbers, REMOVE ALL, REMOVE NONE, OPEN numbers, or Q to abort'
             if ($removeAnswer -match '^[Qq]$') { Write-Host 'Technician review aborted. Nothing was changed.' -ForegroundColor Yellow; exit 0 }
             if ($removeAnswer -match '(?i)^\s*OPEN\b') {
@@ -1922,6 +1928,12 @@ while ($true) {
         $choice = if ($keepNumbers -contains $candidate.Index) {'KEEP'} else {'REMOVE'}
         $versionLabel = if ($candidate.DetectedVersion) { "version $($candidate.DetectedVersion)" } else { 'version unavailable' }
         Write-Host ("{0,2}. [{1,-6}] {2} - {3}" -f $candidate.Index,$choice,$candidate.Name,$versionLabel) -ForegroundColor $(if($choice -eq 'KEEP'){'Green'}else{'Yellow'})
+        if ($choice -eq 'REMOVE') {
+            Write-CompuTekRemovalStatus -Findings $candidate.Findings
+            if ((Get-CompuTekRemovalStatus -Findings $candidate.Findings).Label -eq 'MANUAL REMOVAL') {
+                Write-Host 'Manual item selected. YES attempts automated cleanup. Press R and choose KEEP for manual handling.' -ForegroundColor Red
+            }
+        }
     }
     $confirmationPrompt = if ($removeNumbers.Count -gt 0) {
         'Type YES to approve these decisions and remove the selected agents, R to re-enter them, or Q to abort'

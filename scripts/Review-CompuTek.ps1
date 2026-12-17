@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([switch]$Quick,[switch]$NonInteractive,[string]$ReportPath)
 $ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSScriptRoot 'CompuTek.Scanner.Common.psm1') -Force
 $timer=[Diagnostics.Stopwatch]::StartNew()
 $root=Split-Path $PSScriptRoot -Parent
 $machine=Join-Path $root "CompuTekData\$env:COMPUTERNAME"
@@ -9,7 +10,7 @@ function Show-Stage([string]$Text) {
 }
 if ($Quick) {
     Show-Stage 'Quick check | Installed names, services and running processes only'
-    Import-Module (Join-Path $PSScriptRoot 'CompuTek.Scanner.Common.psm1') -Force
+
     $catalog=Get-CompuTekCatalog -Path (Join-Path $PSScriptRoot 'RemoteAccessSignatures.json')
     $records=[Collections.Generic.List[object]]::new()
     $warnings=[Collections.Generic.List[string]]::new()
@@ -43,7 +44,8 @@ if ($Quick) {
                 if ($name) {
                     $location=[string]$entry.GetValue('InstallLocation')
                     if (-not $location) { $location=Get-CompuTekExecutablePath ([string]$entry.GetValue('UninstallString')) }
-                    $records.Add(@('InstalledProgram',$name,$location,$entry.Name))
+                    $msi=Test-CompuTekMsiRegistration ($entry.GetValue('QuietUninstallString')) ($entry.GetValue('UninstallString'))
+                    $records.Add(@('InstalledProgram',$name,$location,$entry.Name,$name,$entry.GetValue('DisplayVersion'),$msi))
                 }
             }
         } catch { $warnings.Add("Registration inventory incomplete at $key - $($_.Exception.Message)") }
@@ -72,7 +74,7 @@ if ($Quick) {
         $row=[pscustomobject]@{ArtifactType=$r[0];Name=$r[1];DisplayName=if($r[4]){$r[4]}else{$r[1]};Path=$r[2];RegistryPath=$r[3];FileName=if($r[0] -eq 'Process'){$r[1]}else{''};PackageName='';CommandLine='';FileDescription='';ProductName='';OriginalFilename=''}
         foreach ($hit in Find-CompuTekProductMatch -Catalog $catalog -Evidence $row) {
             if ($hit.Product.category -eq 'native-feature') { continue }
-            $hits.Add([pscustomobject]@{ProductName=$hit.Product.name;ProductId=$hit.Product.id;ArtifactType=$row.ArtifactType;Name=$row.Name;Path=$row.Path;RegistryPath=$row.RegistryPath;Evidence=$hit.Reasons})
+            $hits.Add([pscustomobject]@{ProductName=$hit.Product.name;ProductId=$hit.Product.id;ArtifactType=$row.ArtifactType;Name=$row.Name;Path=$row.Path;RegistryPath=$row.RegistryPath;Evidence=$hit.Reasons;DisplayVersion=$r[5];MsiRegistration=($r[6] -eq $true)})
         }
     }
     $dest=Join-Path $machine 'Quick'
@@ -130,6 +132,7 @@ do {
     for ($i=0;$i -lt $groups.Count;$i++) {
         $g=$groups[$i]
         Write-Host ("{0,2}  {1,-17} {2} ({3})" -f ($i+1),$labels[$g.Level],$g.Name,$g.Items.Count) -ForegroundColor $colors[$g.Level]
+        Write-CompuTekRemovalStatus -Findings $g.Items
     }
     if ($NonInteractive -or $groups.Count -eq 0) { break }
     $pick=Read-Host 'Number for details, A for all, Enter to return'
@@ -140,7 +143,8 @@ do {
     else { continue }
     foreach ($g in $selected) {
         Write-Host $g.Name -ForegroundColor $colors[$g.Level]
-        $g.Items | Select-Object ArtifactType,Name,Path,RegistryPath,ServiceState,SignatureStatus,Evidence | Format-List
+        Write-CompuTekRemovalStatus -Findings $g.Items
+        $g.Items | Select-Object ArtifactType,Name,DisplayVersion,Path,RegistryPath,ServiceState,SignatureStatus,Evidence | Format-List
     }
 } while ($true)
 if ($Quick -and $warnings.Count) { exit 3 }

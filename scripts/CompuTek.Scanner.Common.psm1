@@ -1580,7 +1580,55 @@ function Invoke-CompuTekUninstallCommand {
     }
 }
 
+function Test-CompuTekMsiRegistration {
+    param([string]$QuietUninstallString,[string]$UninstallString)
+    $command = if ([string]::IsNullOrWhiteSpace($QuietUninstallString)) { $UninstallString } else { $QuietUninstallString }
+    return ($command -match '(?i)^\s*"?(?:[a-z]:\\windows\\(?:system32|syswow64)\\)?msiexec(?:\.exe)?"?\s+/[ix]\s*\{[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}(?:\s|$)')
+}
+
+function Get-CompuTekRemovalStatus {
+    param([object[]]$Findings)
+    $ids = @($Findings | ForEach-Object { [string](Get-CompuTekPropertyValue $_ 'ProductId') } | Sort-Object -Unique)
+    $yellow = 'Confirm ownership and the vendor removal procedure before selecting REMOVE.'
+    $status = [pscustomobject]@{Label='VERIFICATION REQUIRED';Color='Yellow';Guidance=$yellow}
+    if ($ids -contains 'komari-agent') {
+        return [pscustomobject]@{Label='MANUAL REMOVAL';Color='Red';Guidance='Choose KEEP here. Follow the Komari Windows guide, then verify the service and files are gone.'}
+    }
+    if ($ids.Count -ne 1) { return $status }
+    switch ($ids[0]) {
+        'gorelo-rmm' { $status.Guidance='Confirm the managing provider and verify removal in Gorelo.' }
+        'goto-term' { $status.Guidance='Check the publisher and path. Escalate uncertain identities.' }
+        'itarian-rmm' { $status.Guidance='Confirm tenant ownership. Verify both the local agent and enrollment.' }
+        'pdq-connect' { $status.Guidance='Confirm with the organization administrator. PDQ Deploy testing does not cover Connect.' }
+    }
+    if ($ids[0] -notin 'net-monitor-employees','pdq-deploy') { return $status }
+    $status.Guidance='No matching tested MSI registration. Check version, publisher and uninstall method.'
+    $installed = @($Findings | Where-Object { (Get-CompuTekPropertyValue $_ 'ArtifactType') -eq 'InstalledProgram' })
+    if (-not $installed.Count) { return $status }
+    foreach ($entry in $installed) {
+        $isMsi = Test-CompuTekMsiRegistration (Get-CompuTekPropertyValue $entry 'QuietUninstallString') (Get-CompuTekPropertyValue $entry 'UninstallString')
+        if (-not $isMsi -and (Get-CompuTekPropertyValue $entry 'MsiRegistration') -ne $true) { return $status }
+        $name = [string](Get-CompuTekPropertyValue $entry 'Name')
+        if ($ids[0] -eq 'pdq-deploy') {
+            if ($name -notmatch '^PDQ Deploy(?:\s|$)' -or (Get-CompuTekPropertyValue $entry 'DisplayVersion') -notmatch '^20\.2\.32(?:\.0)?$') { return $status }
+        } elseif ($name -notmatch '^Net Monitor for Employees\b') { return $status }
+    }
+    $scope = if ($ids[0] -eq 'pdq-deploy') { 'PDQ Deploy 20.2.32.0' } else { 'Net Monitor Console and Agent' }
+    return [pscustomobject]@{Label='VERIFIED';Color='Green';Guidance="$scope MSI uninstall passed in Windows 11 Sandbox. Confirm authorization."}
+}
+
+function Write-CompuTekRemovalStatus {
+    param([object[]]$Findings,[string]$Prefix='    ',[switch]$Compact)
+    $status = Get-CompuTekRemovalStatus -Findings $Findings
+    $text = "$Prefix[REMOVAL: $($status.Label)]"
+    if (-not $Compact) { $text += " $($status.Guidance)" }
+    Write-Host $text -ForegroundColor $status.Color
+}
+
 Export-ModuleMember -Function @(
+    'Get-CompuTekRemovalStatus',
+    'Write-CompuTekRemovalStatus',
+    'Test-CompuTekMsiRegistration',
     'Assert-CompuTekNotCancelled',
     'Get-CompuTekCatalog',
     'Get-CompuTekExecutablePath',

@@ -1,4 +1,4 @@
-COMPUTEK 1.7.3    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
+COMPUTEK 1.7.4    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
 
 BEFORE STARTING
 Verify the ZIP SHA-256 against the release message. Extract the entire folder
@@ -21,6 +21,35 @@ processes, services or persistence. Cyan means registered software. Gray means
 files only. Post-scam red and yellow mean high and medium review priority.
 Check errors, coverage notes and supplemental leads. A match alone does not
 prove abuse. An empty scan cannot establish that a machine is clean.
+
+REMOVAL STATUS
+Read the REMOVAL label beside each product. Review priority tells you what
+to investigate first. Removal status tells you how to handle the uninstall.
+Neither establishes misuse or grants permission to remove software.
+
+GREEN  VERIFIED
+A matching MSI uninstall method passed Windows 11 Sandbox testing for Net
+Monitor for Employees Console or Agent, or PDQ Deploy 20.2.32.0. Verify the
+publisher, version and customer authorization before selecting REMOVE.
+
+RED    MANUAL REMOVAL
+Choose KEEP for Komari Agent. Follow the vendor's Windows procedure separately
+after authorization. Verify that its service and files are gone.
+https://komari-monitor.github.io/komari-document/faq/uninstall.html
+
+YELLOW VERIFICATION REQUIRED
+Check ownership, version and uninstall method. Confirm Gorelo with its
+provider, ITarian with its tenant administrator and PDQ Connect with its
+organization administrator. PDQ Deploy testing does not cover PDQ Connect.
+Check GoToTerm's publisher and path. File-only matches, different versions
+and older reports lacking MSI evidence can also be yellow. If unsure, keep
+the item and escalate. Run option 1 for a fresh inventory.
+
+BEFORE YOU CONFIRM
+REMOVE ALL includes manual items. Red is a warning, not an automatic block.
+Example with two numbered items: if 1 needs manual handling and 2 is approved
+for automated removal, enter KEEP 1, then REMOVE 2. Check the proposed list.
+If a manual item shows REMOVE, enter R and correct it. Q cancels.
 
 AUTHORIZED REMOVAL ONLY
 3   LIVE opens the interactive removal workflow. Confirm customer permission,

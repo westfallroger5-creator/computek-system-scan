@@ -36,7 +36,7 @@ if ($Check) {
     }
     Import-Module (Join-Path $folder 'CompuTek.Scanner.Common.psm1') -Force
     $catalog = Get-CompuTekCatalog -Path (Join-Path $folder 'RemoteAccessSignatures.json')
-    Write-Host "CompuTek 1.7.3 | Scripts parsed | $($catalog.products.Count) catalog entries"
+    Write-Host "CompuTek 1.7.4 | Scripts parsed | $($catalog.products.Count) catalog entries"
     exit 0
 }
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -48,7 +48,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 $env:COMPUTEK_SCANNER_PORTABLE_ROOT = $PSScriptRoot
 $env:COMPUTEK_SCANNER_APP = $null
 while ($true) {
-    Write-Host "`n  COMPUTEK    /    TECHNICIAN TOOLS    /    1.7.3" -ForegroundColor Cyan
+    Write-Host "`n  COMPUTEK    /    TECHNICIAN TOOLS    /    1.7.4" -ForegroundColor Cyan
     Write-Host "  $env:COMPUTERNAME    |    Administrator`n"
     Write-Host '  F   Fast check    | registrations, services, processes' -ForegroundColor Green
     Write-Host '  V   View results  | open a saved report without scanning' -ForegroundColor Cyan
