@@ -2,7 +2,7 @@
 param([string]$OutputDirectory=(Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'))
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
-$kit=Join-Path $OutputDirectory 'CompuTek-1.7.5'
+$kit=Join-Path $OutputDirectory 'CompuTek-1.7.6'
 $zip="$kit.zip"
 if ((Test-Path $kit) -or (Test-Path $zip)) {throw 'Use a fresh output directory to avoid shipping case data.'}
 [void][IO.Directory]::CreateDirectory((Join-Path $kit 'scripts'))
@@ -37,5 +37,5 @@ $bat.Replace($marker,$verify+"`r`n"+$marker) | Set-Content $entry -Encoding asci
 if ($LASTEXITCODE) {throw 'Package validation failed'}
 Compress-Archive -LiteralPath $kit -DestinationPath $zip
 $sum=(Get-FileHash -LiteralPath $zip).Hash
-"$sum  CompuTek-1.7.5.zip" | Set-Content "$zip.sha256" -Encoding ascii
+"$sum  CompuTek-1.7.6.zip" | Set-Content "$zip.sha256" -Encoding ascii
 Write-Host "$zip $sum"

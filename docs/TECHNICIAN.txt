@@ -1,4 +1,4 @@
-COMPUTEK 1.7.5    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
+COMPUTEK 1.7.6    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
 
 BEFORE STARTING
 Verify the ZIP SHA-256 against the release message. Extract the entire folder
@@ -9,19 +9,23 @@ Stop on integrity errors. Re-extract a verified copy. Use the BAT entry point.
 SCAN AND REVIEW
 F   Fast check of loaded-user and machine registrations, processes and
     services. It misses downloads, dormant files and persistence.
-1   Scan once and save the targeted inventory. Enter V for details and press
-    Enter to return. At the LIVE prompt press Enter or Q to finish without
-    changes. LIVE opens removal review using the same scan. Use the new
-    installation numbers shown there, not the inventory group numbers.
-    The scanner performs a separate verification scan after removal.
-2   Collect seven days of post-scam evidence before making changes. Read the
-    report and any coverage gaps. See OPTIONAL FIXES below.
+1   Comprehensive security scan. One targeted inventory plus seven days of
+    post-scam evidence. Review gaps before acting. Choose in either order.
+    1 Remote access. V shows details. LIVE starts KEEP and REMOVE review.
+      Use installation numbers. Repeat REMOVE n for each proposed removal,
+      then YES to apply. A mismatch cancels the whole selection. A fresh
+      verification scan follows removal. Start a new scan for new decisions.
+    2 Security findings. Red means high priority. Yellow means review.
+      See OPTIONAL FIXES below. Check the report for manual steps.
+    3 Open the combined HTML report showing evidence before changes.
+    4 Review recorded removal outcomes and recheck approved settings.
+    Q or Enter finishes. No changes occur without specific approval.
 V   View a saved case. Select a number or A for all. O opens post-scam HTML.
     Saved reports cannot authorize fixes or removal.
 R   Open the private CompuTekData folder. Q exits.
-4-6 Technician toolbox, final check and pre-clone can change the machine.
+2-4 Technician toolbox, final check and pre-clone can change the machine.
 
-OPTIONAL FIXES AFTER OPTION 2
+OPTIONAL FIXES IN SECURITY REVIEW
 Press Enter to finish without changes. REVIEW lists supported changes one
 at a time. FIX 1 approves only item 1. Use the displayed number for each
 new approval. Enter skips, Q stops. Stopping leaves prior approvals in effect.

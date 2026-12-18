@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $launcher=Get-Content (Join-Path $root 'Start-CompuTek.ps1') -Raw
-if ($launcher.Contains("'3'=") -or !$launcher.Contains('-ReviewFirst') -or !$launcher.Contains('-OfferFixes')) {throw 'Menu routes changed'}
+if (!$launcher.Contains("'1'='PostScam_SystemIntegrityScanner.ps1'") -or !$launcher.Contains('-Comprehensive') -or $launcher.Contains('-OfferFixes')) {throw 'Menu routes changed'}
 $path=Join-Path $root 'scripts\PostScam_SystemIntegrityScanner.ps1'
 $tree=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
 $node=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Show-PostScamFixes'},$true)
@@ -35,3 +35,28 @@ Check-Decisions @('REVIEW','','FIX 2') 'Fixture B' 'Skipped,Approved,Verified'
 Check-Decisions @('REVIEW','FIX 1','Q') 'Fixture A' 'Approved,Verified,Stopped'
 Check-Decisions @('REVIEW','FIX 1','FIX 2') 'Fixture A,Fixture B' 'Approved,Verified,Approved,Verified'
 Check-Decisions @('REVIEW','FIX 1','') 'Fixture A' 'Approved,Unverified,Skipped' $true
+
+# Revisiting the same case may offer skipped fixes, never replay approvals.
+$script:handledFixes=@{}
+Check-Decisions @('REVIEW','FIX 1','') 'Fixture A' 'Approved,Verified,Skipped'
+Check-Decisions @('REVIEW','FIX 2') 'Fixture B' 'Approved,Verified'
+Check-Decisions @() '' ''
+
+$verify=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Show-RepairVerification'},$true)
+. ([scriptblock]::Create($verify.Extent.Text))
+$session=@{}
+$script:fixFailed=$false
+$script:handledFixes=@{1=[pscustomobject]@{Kind='Proxy';Name=[Security.Principal.WindowsIdentity]::GetCurrent().Name;Server='localhost';Pac=$null}}
+function Get-ItemProperty {
+    param($LiteralPath)
+    if ($LiteralPath -cne 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings') {throw 'Unexpected proxy key'}
+    [pscustomobject]@{ProxyEnable=$script:enabled;ProxyServer='localhost';AutoConfigURL=$null}
+}
+$script:enabled=0
+Show-RepairVerification
+if ($script:fixFailed) {throw 'Disabled proxy not verified'}
+Write-Host 'PASS proxy recheck reads the correct key'
+$script:enabled=1
+Show-RepairVerification
+if (!$script:fixFailed) {throw 'Re-enabled proxy not flagged'}
+Write-Host 'PASS proxy recheck flags drift'

@@ -17,15 +17,14 @@ Assert-ReleaseFiles
 $tools = @{
     'F'='Review-CompuTek.ps1'
     'V'='Review-CompuTek.ps1'
-    '1'='RemoteAccessScanAndRemove.ps1'
-    '2'='PostScam_SystemIntegrityScanner.ps1'
-    '4'='IT_Technician_Toolbox.ps1'
-    '5'='FinalSystemCheck_CompuTek.ps1'
-    '6'='PreClone.ps1'
+    '1'='PostScam_SystemIntegrityScanner.ps1'
+    '2'='IT_Technician_Toolbox.ps1'
+    '3'='FinalSystemCheck_CompuTek.ps1'
+    '4'='PreClone.ps1'
 }
 $folder = Join-Path $PSScriptRoot 'scripts'
 if ($Check) {
-    foreach ($name in @($tools.Values) + 'CompuTek.Scanner.Common.psm1') {
+    foreach ($name in @($tools.Values) + 'RemoteAccessScanAndRemove.ps1' + 'CompuTek.Scanner.Common.psm1') {
         $path = Join-Path $folder $name
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $name" }
         $tokens=$null
@@ -35,7 +34,7 @@ if ($Check) {
     }
     Import-Module (Join-Path $folder 'CompuTek.Scanner.Common.psm1') -Force
     $catalog = Get-CompuTekCatalog -Path (Join-Path $folder 'RemoteAccessSignatures.json')
-    Write-Host "CompuTek 1.7.5 | Scripts parsed | $($catalog.products.Count) catalog entries"
+    Write-Host "CompuTek 1.7.6 | Scripts parsed | $($catalog.products.Count) catalog entries"
     exit 0
 }
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -47,15 +46,14 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 $env:COMPUTEK_SCANNER_PORTABLE_ROOT = $PSScriptRoot
 $env:COMPUTEK_SCANNER_APP = $null
 while ($true) {
-    Write-Host "`n  COMPUTEK    /    TECHNICIAN TOOLS    /    1.7.5" -ForegroundColor Cyan
+    Write-Host "`n  COMPUTEK    /    TECHNICIAN TOOLS    /    1.7.6" -ForegroundColor Cyan
     Write-Host "  $env:COMPUTERNAME    |    Administrator`n"
     Write-Host '  F   Fast check    | registrations, services, processes' -ForegroundColor Green
     Write-Host '  V   View results  | open a saved report without scanning' -ForegroundColor Cyan
-    Write-Host '  1   Remote access scan     | review, then optional removal' -ForegroundColor Cyan
-    Write-Host '  2   Post-scam integrity    | evidence, then optional fixes' -ForegroundColor Cyan
-    Write-Host '  4   Technician toolbox'
-    Write-Host '  5   Final system check'
-    Write-Host '  6   Pre-clone preparation'
+    Write-Host '  1   Comprehensive security scan | remote access and post-scam review' -ForegroundColor Cyan
+    Write-Host '  2   Technician toolbox'
+    Write-Host '  3   Final system check'
+    Write-Host '  4   Pre-clone preparation'
     Write-Host "  R   Open reports folder`n  Q   Quit`n"
     $choice = (Read-Host 'Select a tool').Trim()
     if ($choice -eq 'Q') { break }
@@ -67,11 +65,10 @@ while ($true) {
     if (-not $tools.ContainsKey($choice)) { continue }
     Assert-ReleaseFiles
     $options = @()
-    if ($choice -eq '1') { $options += '-ReviewFirst' }
-    if ($choice -eq '2') { $options += '-OfferFixes' }
+    if ($choice -eq '1') { $options += '-Comprehensive' }
     if ($choice -eq 'F') { $options += '-Quick' }
     $scriptPath = Join-Path $folder $tools[$choice]
-    if ($choice -in '1','2','F') {
+    if ($choice -in '1','F') {
         $watch = [Diagnostics.Stopwatch]::StartNew()
         $oldTitle = $Host.UI.RawUI.WindowTitle
         try {

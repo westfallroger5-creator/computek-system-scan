@@ -7,7 +7,7 @@
  account changes, suspicious execution, Defender changes, active connections,
  possible transfer/staging artifacts, recent-file links, and file-access audit events.
 
- Collection is read-only. Only -OfferFixes enables prompts after evidence export.
+ Collection is read-only. -Comprehensive and -OfferFixes enable prompts after evidence export.
 #>
 
 [CmdletBinding()]
@@ -16,6 +16,7 @@ param(
     [switch]$DeepScan,
     [switch]$IncludeFileHashes,
     [switch]$ExtendedForensics,
+    [switch]$Comprehensive,
     [switch]$OfferFixes
 )
 
@@ -62,6 +63,10 @@ function Invoke-ReviewedPostScamFix {
 function Show-PostScamFixes {
     param($Items,[string]$Directory)
     if (-not $Items.Count) { Write-Host 'No supported fixes for these findings.' -ForegroundColor Cyan; return }
+    if ($script:handledFixes -and $script:handledFixes.Count -eq $Items.Count) {
+        Write-Host 'All supported fixes were attempted. Use 4 to recheck them.' -ForegroundColor Cyan
+        return
+    }
     $journal=Join-Path $Directory 'FixDecisions.jsonl'
     Write-Host "Evidence saved before changes. Decisions and results: $journal" -ForegroundColor Cyan
     Write-Host 'Check authorization and alternate access. These changes can interrupt networking or approved support.' -ForegroundColor Yellow
@@ -71,6 +76,7 @@ function Show-PostScamFixes {
     $number=0
     foreach ($fix in $Items) {
         $number++
+        if ($script:handledFixes -and $script:handledFixes.ContainsKey($number)) { continue }
         if ($fix.Kind -eq 'Firewall') {
             $action="Disable local inbound allow rule '$($fix.DisplayName)' [$($fix.Name)] on $($fix.Profile) for $($fix.Program)"
             $undo="Re-enable this exact rule in Windows Defender Firewall with Advanced Security."
@@ -88,6 +94,7 @@ function Show-PostScamFixes {
         if ($record.Status -eq 'Stopped') { break }
         if ($record.Status -ne 'Approved') { Write-Host 'Skipped. No change.'; continue }
         try {
+            if ($null -ne $script:handledFixes) { $script:handledFixes[$number] = $fix }
             Invoke-ReviewedPostScamFix $fix
             $record.Status='Verified'
             Write-Host "Verified change $number." -ForegroundColor Green
@@ -120,7 +127,7 @@ function Read-CompuTekInput {
 
 function Complete-CompuTekRun {
     param([string]$Message = 'Complete')
-    Write-Host $Message -ForegroundColor Green
+    Write-Host $Message -ForegroundColor $(if ($script:fixFailed -or $script:Gaps.Count) {'Yellow'} else {'Green'})
     if ($env:COMPUTEK_SCANNER_APP -ne '1') { [void](Read-Host 'Press Enter to close') }
 }
 
@@ -134,11 +141,15 @@ if (-not (Test-IsAdministrator)) {
     if ($DeepScan) { $arguments += '-DeepScan' }
     if ($IncludeFileHashes) { $arguments += '-IncludeFileHashes' }
     if ($ExtendedForensics) { $arguments += '-ExtendedForensics' }
+    if ($Comprehensive) { $arguments += '-Comprehensive' }
     if ($OfferFixes) { $arguments += '-OfferFixes' }
     Start-Process powershell.exe -ArgumentList $arguments -Verb RunAs
     exit
 }
 
+$snapshot = @{}
+$handledFixes = @{}
+if ($Comprehensive) { $OfferFixes = $true }
 $modulePath = Join-Path $PSScriptRoot 'CompuTek.Scanner.Common.psm1'
 $catalogPath = Join-Path $PSScriptRoot 'RemoteAccessSignatures.json'
 Import-Module $modulePath -Force -ErrorAction Stop
@@ -156,6 +167,7 @@ $cutoff = $started.AddDays(-1 * [Math]::Abs($LookbackDays))
 $timestamp = $started.ToString('yyyyMMdd_HHmmss')
 $portableRoot = if ($env:COMPUTEK_SCANNER_PORTABLE_ROOT) { $env:COMPUTEK_SCANNER_PORTABLE_ROOT } else { $PSScriptRoot }
 $caseRoot = Join-Path $portableRoot ("CompuTekData\{0}\PostScam\Cases\{1}" -f $env:COMPUTERNAME,$timestamp)
+if ($Comprehensive) { $caseRoot = Join-Path $portableRoot ("CompuTekData\{0}\SecurityScan\Cases\{1}" -f $env:COMPUTERNAME,$timestamp) }
 New-Item -Path $caseRoot -ItemType Directory -Force | Out-Null
 
 $script:Evidence = New-Object System.Collections.Generic.List[object]
@@ -405,12 +417,12 @@ function Get-CompuTekPostScamReviewStep {
         'RemoteSession' { return 'Compare the user, source address, and timestamps with the customer and technician schedule. A LOCAL source is local session activity; an unfamiliar external address or account needs investigation.' }
         'SuspiciousExecution' { return 'Expand Technical evidence and review the exact command and script path. Do not remove PowerShell itself. Investigate the downloaded file, account, or persistence mechanism that launched an unexpected command.' }
         'ExecutionArtifact' { return 'Identify the executable in the Remote-access inventory and ask whether it was intentionally used at the recorded time. Prefetch alone is not proof of malicious access.' }
-        'Persistence' { return 'Confirm the Run key, task, service, or Startup item with the customer. Use the Remote-access scan when it belongs to unwanted support software; otherwise preserve evidence before disabling it.' }
+        'Persistence' { return 'Confirm the Run key, task, service, or Startup item with the customer. Use the remote access review when it belongs to unwanted support software; otherwise preserve evidence before disabling it.' }
         'PersistenceEvent' { return 'Review the service/task name, command, creator, and timestamp. Confirm it belongs to Windows or approved software before changing it.' }
         'WmiPersistence' { return 'Inspect the consumer command/script and its filter-to-consumer binding. Preserve the WMI details before removal; an unfamiliar executable or script requires technician investigation.' }
         'RegistryBackdoor' { return 'Compare the value with Windows defaults and preserve an export before changing it. Escalate unfamiliar IFEO, Winlogon, AppInit, or SilentProcessExit entries.' }
         'RemoteAccessKey' { return 'Ask whether SSH key access is intentionally configured. If not, preserve the key file and account details, remove the unauthorized key, and review SSH/service logs.' }
-        'RemoteAccess' { return 'Use the separate Remote-access scan to identify the product/version and choose KEEP or REMOVE. Never delete it automatically based only on this report.' }
+        'RemoteAccess' { return 'Use the remote access review to identify the product/version and choose KEEP or REMOVE. Never delete it automatically based only on this report.' }
         'NetworkConnection' { return 'Verify the executable signature, parent application, remote endpoint, and whether the connection is expected. Preserve the evidence before stopping an unknown process.' }
         'NetworkConfiguration' { return 'Compare the proxy, PAC URL, DNS, or hosts entries with the customer/network configuration. Remove only settings confirmed to be unauthorized.' }
         'BrowserExtension' { return 'Check the extension ID, publisher, install source, permissions, and customer approval in the browser. Remove only an unapproved or unverifiable extension.' }
@@ -476,11 +488,20 @@ function New-CompuTekPostScamHtmlReport {
 
     $html = New-Object Text.StringBuilder
     [void]$html.AppendLine('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">')
-    [void]$html.AppendLine('<title>CompuTek Post-Scam Review</title><style>body{margin:0;background:#f3f6fa;color:#172033;font:16px/1.5 "Segoe UI",Arial,sans-serif}.wrap{max-width:1050px;margin:0 auto;padding:28px}.top{background:#0c3f70;color:#fff;border-radius:14px;padding:24px 28px}.top h1{margin:0 0 6px;font-size:28px}.top p{margin:3px 0;color:#dbeafe}.status{margin:18px 0;padding:18px 20px;border-left:6px solid #d97706;background:#fff7ed;border-radius:10px}.status.clear{border-color:#15803d;background:#f0fdf4}.status h2{margin:0 0 4px;font-size:22px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}.card{background:#fff;border:1px solid #dbe3ee;border-radius:10px;padding:15px}.number{font-size:28px;font-weight:700}.muted{color:#5b6678}.section{background:#fff;border:1px solid #dbe3ee;border-radius:12px;padding:18px 20px;margin:16px 0}.section h2{margin:0 0 12px}.finding{border:1px solid #dbe3ee;border-radius:9px;margin:10px 0;background:#fbfdff}.finding summary{cursor:pointer;padding:13px 15px;font-weight:600}.finding .body{border-top:1px solid #e5eaf1;padding:12px 15px}.badge{display:inline-block;border-radius:999px;padding:2px 9px;margin-right:8px;font-size:13px}.high{background:#fee2e2;color:#991b1b}.medium{background:#fef3c7;color:#92400e}.label{font-weight:600}.reason,.check{white-space:pre-wrap;word-break:break-word;padding:12px;border-radius:7px}.reason{background:#eef6ff;border-left:4px solid #2563eb}.check{background:#f0fdf4;border-left:4px solid #15803d}.technical{margin-top:12px;border:1px solid #dbe3ee;border-radius:7px}.technical summary{padding:9px 11px;font-weight:600}.detail{white-space:pre-wrap;word-break:break-word;background:#f5f7fa;padding:10px;border-radius:0 0 7px 7px}.links a{display:inline-block;margin:4px 12px 4px 0}.gaps li{margin:5px 0}@media print{body{background:#fff}.wrap{max-width:none;padding:0}.finding{break-inside:avoid}}</style></head><body><main class="wrap">')
-    [void]$html.AppendLine(('<header class="top"><h1>CompuTek Post-Scam Review</h1><p>Computer: {0}</p><p>Collected: {1} &nbsp; | &nbsp; Lookback starts: {2}</p></header>' -f (ConvertTo-CompuTekHtmlText $ComputerName),(ConvertTo-CompuTekHtmlText ((Get-Date).ToString('yyyy-MM-dd HH:mm'))),(ConvertTo-CompuTekHtmlText $Cutoff.ToString('yyyy-MM-dd HH:mm'))))
+    [void]$html.AppendLine('<title>CompuTek Security Review</title><style>body{margin:0;background:#f3f6fa;color:#172033;font:16px/1.5 "Segoe UI",Arial,sans-serif}.wrap{max-width:1050px;margin:0 auto;padding:28px}.top{background:#0c3f70;color:#fff;border-radius:14px;padding:24px 28px}.top h1{margin:0 0 6px;font-size:28px}.top p{margin:3px 0;color:#dbeafe}.status{margin:18px 0;padding:18px 20px;border-left:6px solid #d97706;background:#fff7ed;border-radius:10px}.status.clear{border-color:#15803d;background:#f0fdf4}.status h2{margin:0 0 4px;font-size:22px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}.card{background:#fff;border:1px solid #dbe3ee;border-radius:10px;padding:15px}.number{font-size:28px;font-weight:700}.muted{color:#5b6678}.section{background:#fff;border:1px solid #dbe3ee;border-radius:12px;padding:18px 20px;margin:16px 0}.section h2{margin:0 0 12px}.finding{border:1px solid #dbe3ee;border-radius:9px;margin:10px 0;background:#fbfdff}.finding summary{cursor:pointer;padding:13px 15px;font-weight:600}.finding .body{border-top:1px solid #e5eaf1;padding:12px 15px}.badge{display:inline-block;border-radius:999px;padding:2px 9px;margin-right:8px;font-size:13px}.high{background:#fee2e2;color:#991b1b}.medium{background:#fef3c7;color:#92400e}.label{font-weight:600}.reason,.check{white-space:pre-wrap;word-break:break-word;padding:12px;border-radius:7px}.reason{background:#eef6ff;border-left:4px solid #2563eb}.check{background:#f0fdf4;border-left:4px solid #15803d}.technical{margin-top:12px;border:1px solid #dbe3ee;border-radius:7px}.technical summary{padding:9px 11px;font-weight:600}.detail{white-space:pre-wrap;word-break:break-word;background:#f5f7fa;padding:10px;border-radius:0 0 7px 7px}.links a{display:inline-block;margin:4px 12px 4px 0}.gaps li{margin:5px 0}@media print{body{background:#fff}.wrap{max-width:none;padding:0}.finding{break-inside:avoid}}</style></head><body><main class="wrap">')
+    $heading = if ($Comprehensive) { 'CompuTek Security Scan' } else { 'CompuTek Post-Scam Review' }
+    [void]$html.AppendLine(('<header class="top"><h1>{3}</h1><p>Computer: {0}</p><p>Collected: {1} &nbsp; | &nbsp; Lookback starts: {2}</p></header>' -f (ConvertTo-CompuTekHtmlText $ComputerName),(ConvertTo-CompuTekHtmlText ((Get-Date).ToString('yyyy-MM-dd HH:mm'))),(ConvertTo-CompuTekHtmlText $Cutoff.ToString('yyyy-MM-dd HH:mm')),$heading))
+    if ($Comprehensive) {
+        [void]$html.AppendLine('<section class="section"><h2>Remote access before changes</h2><ul>')
+        foreach ($product in @($remoteScan.Findings | Group-Object ProductName,Disposition)) {
+            $status = Get-CompuTekRemovalStatus -Findings $product.Group
+            [void]$html.AppendLine(('<li>{0} ({1}) | {2}</li>' -f (ConvertTo-CompuTekHtmlText $product.Name),$product.Count,$status.Label))
+        }
+        [void]$html.AppendLine('</ul><a href="RemoteAccessInventory.json">Inventory evidence</a></section><h2>Post-scam findings before changes</h2>')
+    }
     [void]$html.AppendLine(('<section class="status{0}"><h2>{1}</h2><div>{2}</div></section>' -f $(if($groups.Count -eq 0 -and $gaps.Count -eq 0){' clear'}else{''}),(ConvertTo-CompuTekHtmlText $statusTitle),(ConvertTo-CompuTekHtmlText $statusText)))
     [void]$html.AppendLine(('<section class="cards"><div class="card"><div class="number">{0}</div><div>High-priority groups</div></div><div class="card"><div class="number">{1}</div><div>Review groups</div></div><div class="card"><div class="number">{2}</div><div>Supplemental leads saved</div></div><div class="card"><div class="number">{3}</div><div>Collection failures</div></div><div class="card"><div class="number">{4}</div><div>Coverage notes</div></div></section>' -f $highCount,$mediumCount,$supplemental.Count,$gaps.Count,$coverage.Count))
-    [void]$html.AppendLine('<section class="section"><h2>What to do first</h2><ol><li>Review malware detections, disabled security controls, new accounts, remote login keys, and registry/WMI backdoors first.</li><li>Ask the customer or technician whether each remote session and remote-support tool was expected.</li><li>Use the separate Remote-access scan for technician-approved removal; this evidence scan never removes anything.</li><li>If compromise is confirmed, reset important passwords from a known-clean device and review email, banking, router, and account-provider logs.</li></ol></section>')
+    [void]$html.AppendLine('<section class="section"><h2>What to do first</h2><ol><li>Review malware detections, disabled security controls, new accounts, remote login keys, and registry/WMI backdoors first.</li><li>Ask the customer or technician whether each remote session and remote-support tool was expected.</li><li>Use the remote access review for technician-approved removal. Collection makes no changes.</li><li>If compromise is confirmed, reset important passwords from a known-clean device and review email, banking, router, and account-provider logs.</li></ol></section>')
 
     [void]$html.AppendLine('<section class="section"><h2>Findings grouped for review</h2><button type="button" onclick="document.querySelectorAll(&quot;details&quot;).forEach(function(d){d.open=true})">Expand all for printing</button> <button type="button" onclick="document.querySelectorAll(&quot;details&quot;).forEach(function(d){d.open=false})">Collapse all</button>')
     if ($groups.Count -eq 0) {
@@ -644,7 +665,8 @@ function Get-RecentFileCandidates {
 
 Clear-Host
 Write-Host '================================================================' -ForegroundColor Cyan
-Write-Host '  CompuTek Post-Scam System Integrity and Evidence Scanner' -ForegroundColor Cyan
+if ($Comprehensive) { Write-Host '  CompuTek Comprehensive Security Scan' -ForegroundColor Cyan }
+else { Write-Host '  CompuTek Post-Scam System Integrity and Evidence Scanner' -ForegroundColor Cyan }
 Write-Host '================================================================' -ForegroundColor Cyan
 Write-Audit "Computer: $env:COMPUTERNAME"
 Write-Audit "Lookback: $LookbackDays days (since $($cutoff.ToString('u')))"
@@ -655,7 +677,7 @@ Write-Audit 'This is a read-only collection. A missing audit trail does not prov
 # ------------------ REMOTE ACCESS INVENTORY ------------------
 Write-Audit "`n[1/12] Remote-access software, processes, services, persistence, and files" 'Cyan'
 try {
-    $remoteScan = Invoke-CompuTekRemoteAccessScan -CatalogPath $catalogPath -LookbackDays $LookbackDays -DeepScan:$DeepScan -IncludeHashes:$IncludeFileHashes
+    $remoteScan = Invoke-CompuTekRemoteAccessScan -Snapshot $snapshot -CatalogPath $catalogPath -LookbackDays $LookbackDays -DeepScan:$DeepScan -IncludeHashes:$IncludeFileHashes
     $remoteReports = Export-CompuTekScanReport -Scan $remoteScan -Directory $caseRoot -BaseName 'RemoteAccessInventory'
     foreach ($finding in @($remoteScan.Findings)) {
         $isUserWritable = $finding.Path -and (Test-CompuTekUserWritablePath $finding.Path)
@@ -913,7 +935,8 @@ if ($sysmonLog) {
 # ------------------ PERSISTENCE AND BACKDOOR CONFIGURATION ------------------
 Write-Audit "`n[5/12] Autoruns, scheduled tasks, WMI subscriptions, and registry backdoors" 'Cyan'
 try {
-    foreach ($artifact in Get-CompuTekPersistenceArtifacts) {
+    if (!$snapshot.ContainsKey('persistence')) { $snapshot['persistence'] = @(Get-CompuTekPersistenceArtifacts) }
+    foreach ($artifact in $snapshot['persistence']) {
         $matches = @(Find-CompuTekProductMatch -Catalog $catalog -Evidence $artifact)
         $isTrustedApplication = Test-CompuTekTrustedApplication -Path $artifact.Path -CompanyName $artifact.CompanyName -Signer $artifact.Signer -SignatureStatus $artifact.SignatureStatus -ArtifactType $artifact.ArtifactType -Name $artifact.Name -CommandLine $artifact.CommandLine
         $isUserWritable = (Test-CompuTekUserWritablePath $artifact.Path)
@@ -1036,9 +1059,11 @@ foreach ($profile in Get-ChildItem (Join-Path $env:SystemDrive 'Users') -Directo
 Write-Audit "`n[7/12] Active connections, transfer jobs, firewall rules, proxy, DNS, and hosts" 'Cyan'
 try {
     $processMap = @{}
-    foreach ($process in Get-CimInstance Win32_Process -ErrorAction Stop) { $processMap[[string]$process.ProcessId] = $process }
+    if (!$snapshot.ContainsKey('Processes')) { $snapshot['Processes'] = @(Get-CimInstance Win32_Process -ErrorAction Stop) }
+    foreach ($process in $snapshot['Processes']) { $processMap[[string]$process.ProcessId] = $process }
     $connections = @()
-    foreach ($connection in @(Get-CompuTekEstablishedTcpConnections)) {
+    if (!$snapshot.ContainsKey('Connections')) { $snapshot['Connections'] = @(Get-CompuTekEstablishedTcpConnections) }
+    foreach ($connection in $snapshot['Connections']) {
         if ($connection.RemoteAddress -in @('127.0.0.1','::1','0.0.0.0','::')) { continue }
         $process = $processMap[[string]$connection.OwningProcess]
         $path = if ($process) {$process.ExecutablePath}else{$null}
@@ -1203,7 +1228,8 @@ foreach ($profile in Get-ChildItem (Join-Path $env:SystemDrive 'Users') -Directo
 # ------------------ INSTALLED SOFTWARE AND RECENT FILES ------------------
 Write-Audit "`n[10/12] Recently installed software" 'Cyan'
 try {
-    foreach ($entry in Get-CompuTekUninstallArtifacts) {
+    if (!$snapshot.ContainsKey('uninstall registry')) { $snapshot['uninstall registry'] = @(Get-CompuTekUninstallArtifacts) }
+    foreach ($entry in $snapshot['uninstall registry']) {
         $rawDate = $null
         try { $rawDate = (Get-ItemProperty $entry.RegistryPath -ErrorAction Stop).InstallDate } catch {}
         $installDate = $null
@@ -1337,23 +1363,90 @@ Write-Host "Full actionable evidence: $evidenceJson" -ForegroundColor DarkGray
 Write-Host "Supplemental leads (not flagged): $supplementalJson" -ForegroundColor DarkGray
 Write-Host 'This report cannot prove that no other backdoor exists or identify every file that may have been viewed or copied.' -ForegroundColor Yellow
 Write-Host 'If the scammer had administrator access, consider the machine untrusted until the evidence is reviewed and the remediation decision is made.' -ForegroundColor Yellow
-if ($env:COMPUTEK_SCANNER_APP -eq '1') {
-    # Ask the GUI to open the completed report. Starting a shell-associated HTML
-    # file from the redirected, hidden PowerShell child is unreliable on some PCs.
-    [Console]::Out.WriteLine("__COMPUTEK_OPEN_REPORT__:$htmlReportPath")
-    [Console]::Out.Flush()
-} else {
-    try {
-        Write-Host 'Opening the easy-to-read report in the default browser...' -ForegroundColor Cyan
-        Start-Process -FilePath $htmlReportPath -ErrorAction Stop
-    } catch {
-        Write-Host "The report could not be opened automatically. Open this file: $htmlReportPath" -ForegroundColor Yellow
+function Open-CaseReport {
+    if ($env:COMPUTEK_SCANNER_APP -eq '1') {
+        # Ask the GUI to open the completed report. Starting a shell-associated HTML
+        # file from the redirected, hidden PowerShell child is unreliable on some PCs.
+        [Console]::Out.WriteLine("__COMPUTEK_OPEN_REPORT__:$htmlReportPath")
+        [Console]::Out.Flush()
+    } else {
+        try {
+            Write-Host 'Opening the easy-to-read report in the default browser...' -ForegroundColor Cyan
+            Start-Process -FilePath $htmlReportPath -ErrorAction Stop
+        } catch {
+            Write-Host "The report could not be opened automatically. Open this file: $htmlReportPath" -ForegroundColor Yellow
+        }
     }
 }
+
+function Show-RepairVerification {
+    Write-Host 'Removal results from the automatic verification scan' -ForegroundColor Cyan
+    if (!$session.Decisions) { Write-Host 'No recorded removal decisions.' }
+    foreach ($decision in $session.Decisions) {
+        $ok = $decision.RemovalOutcome -in 'RemovalVerified','KeptByTechnician'
+        Write-Host "$($decision.ProductName) | $($decision.RemovalOutcome)" -ForegroundColor $(if ($ok) {'Green'} else {'Red'})
+    }
+    if (!$handledFixes.Count) { Write-Host 'No approved settings to recheck.' }
+    foreach ($number in ($handledFixes.Keys | Sort-Object)) {
+        $fix = $handledFixes[$number]
+        try {
+            if ($fix.Kind -eq 'Firewall') {
+                $ok = (Get-ReviewedRule $fix).Enabled -eq 'False'
+            } else {
+                $proxy = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop
+                $ok = $proxy.ProxyEnable -eq 0 -and $proxy.ProxyServer -ceq $fix.Server -and
+                    $proxy.AutoConfigURL -ceq $fix.Pac -and [Security.Principal.WindowsIdentity]::GetCurrent().Name -eq $fix.Name
+            }
+        } catch { $ok = $false }
+        if ($ok) { Write-Host "FIX $number | $($fix.Kind) verified" -ForegroundColor Green }
+        else { Write-Host "FIX $number | check manually" -ForegroundColor Red; $script:fixFailed = $true }
+    }
+}
+
 $script:fixFailed=$false
-if ($OfferFixes) { Show-PostScamFixes -Items $fixes -Directory $caseRoot }
+if ($Comprehensive) {
+    $session = @{Scan=$remoteScan; Paths=$remoteReports; CaseRoot=$caseRoot; Attempted=$false}
+    $products = @($remoteScan.Findings | Group-Object ProductName,Disposition)
+    while ($true) {
+        Write-Host 'COMPREHENSIVE SECURITY REVIEW | original evidence' -ForegroundColor Cyan
+        if ($session.Attempted) { Write-Host 'Decisions saved. Use 4 for outcomes. Start a new scan for current inventory.' -ForegroundColor Cyan }
+        if ($script:Gaps.Count) { Write-Host "Incomplete coverage | $($script:Gaps.Count) collection failures. Review report." -ForegroundColor Red }
+        Write-Host "Remote access | $($products.Count) groups | colors indicate removal testing"
+        foreach ($product in $products) {
+            Write-CompuTekRemovalStatus -Findings $product.Group -Prefix "$($product.Name) | " -Compact
+        }
+        $high = @($actionableGroups | Where-Object Severity -eq High).Count
+        Write-Host "Post-scam | $high high priority" -ForegroundColor $(if ($high) {'Red'} else {'Gray'})
+        Write-Host "$($actionableGroups.Count - $high) other groups | $($fixes.Count - $handledFixes.Count) optional fixes remaining" -ForegroundColor Yellow
+        Write-Host '1 Remote access and removal    2 Security findings and fixes'
+        Write-Host '3 Open original HTML report    4 Review removal results and recheck fixes    Q Finish'
+        $choice = Read-CompuTekInput 'Choose review or Enter to finish'
+        if (!$choice -or $choice -eq 'Q') { break }
+        switch ($choice) {
+            '1' {
+                if ($session.Attempted -or !$remoteScan.IsComplete -or !$remoteReports) {
+                    Write-Host 'Removal locked. Start a fresh complete scan for new decisions.' -ForegroundColor Yellow
+                    break
+                }
+                & (Join-Path $PSScriptRoot 'RemoteAccessScanAndRemove.ps1') -ReviewFirst -ReviewSession $session -LookbackDays $LookbackDays -DeepScan:$DeepScan -IncludeHashes:$IncludeFileHashes
+                if ($LASTEXITCODE -ne 0) { $script:fixFailed = $true }
+            }
+            '2' {
+                foreach ($group in $actionableGroups) {
+                    Write-Host "[$($group.Severity)] $($group.Category) | $($group.Name) | $($group.Path) ($($group.Occurrences))" -ForegroundColor $(if ($group.Severity -eq 'High') {'Red'} else {'Yellow'})
+                }
+                Show-PostScamFixes -Items $fixes -Directory $caseRoot
+            }
+            '3' { Open-CaseReport }
+            '4' { Show-RepairVerification }
+        }
+    }
+} else {
+    Open-CaseReport
+    if ($OfferFixes) { Show-PostScamFixes -Items $fixes -Directory $caseRoot }
+}
 if ($script:fixFailed) {
-    Complete-CompuTekRun 'Attention required. Review FixDecisions.jsonl and collection gaps before further work.'
+    Complete-CompuTekRun 'Attention required. Review case decisions, verification results and collection gaps before further work.'
     exit 8
 }
 if ($script:Gaps.Count -gt 0) {

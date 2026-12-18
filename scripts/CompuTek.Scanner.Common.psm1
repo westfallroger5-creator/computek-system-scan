@@ -868,10 +868,12 @@ function Get-CompuTekAppxArtifacts {
 
 function Get-CompuTekTcpProcessMap {
     [CmdletBinding()]
-    param()
+    param([hashtable]$Snapshot)
     $map = @{}
     if (-not (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue)) { return $map }
-    foreach ($connection in @(Get-CompuTekEstablishedTcpConnections)) {
+    $established = @(Get-CompuTekEstablishedTcpConnections)
+    if ($null -ne $Snapshot) { $Snapshot.Connections = $established }
+    foreach ($connection in $established) {
         if (-not $connection.OwningProcess) { continue }
         if ($connection.RemoteAddress -in @('127.0.0.1','::1','0.0.0.0','::')) { continue }
         $key = [string]$connection.OwningProcess
@@ -898,9 +900,10 @@ function Get-CompuTekEstablishedTcpConnections {
 
 function Get-CompuTekProcessArtifacts {
     [CmdletBinding()]
-    param([hashtable]$ConnectionMap = @{})
+    param([hashtable]$ConnectionMap = @{}, [hashtable]$Snapshot)
     $items = @()
     $processes = Get-CimInstance Win32_Process -ErrorAction Stop
+    if ($null -ne $Snapshot) { $Snapshot.Processes = @($processes) }
     foreach ($process in $processes) {
         $path = $process.ExecutablePath
         if (-not $path) { $path = Get-CompuTekExecutablePath $process.CommandLine }
@@ -1304,7 +1307,8 @@ function Invoke-CompuTekRemoteAccessScan {
         [string]$CatalogPath = $script:DefaultCatalogPath,
         [int]$LookbackDays = 7,
         [switch]$DeepScan,
-        [switch]$IncludeHashes
+        [switch]$IncludeHashes,
+        [hashtable]$Snapshot
     )
 
     Assert-CompuTekNotCancelled
@@ -1319,14 +1323,14 @@ function Invoke-CompuTekRemoteAccessScan {
 
     $connectionMap = @{}
     Write-CompuTekScanStage -Message 'Step 2 of 10 - mapping active network connections'
-    try { $connectionMap = Get-CompuTekTcpProcessMap } catch [OperationCanceledException] { throw } catch { $errors.Add("TCP connection inventory failed: $($_.Exception.Message)") }
+    try { $connectionMap = Get-CompuTekTcpProcessMap -Snapshot $Snapshot } catch [OperationCanceledException] { throw } catch { $errors.Add("TCP connection inventory failed: $($_.Exception.Message)") }
 
     $collectorNumber = 2
     foreach ($collector in @(
         @{Name='uninstall registry'; Run={ Get-CompuTekUninstallArtifacts }},
         @{Name='AppX packages'; Run={ Get-CompuTekAppxArtifacts }},
         @{Name='services'; Run={ Get-CompuTekServiceArtifacts }},
-        @{Name='processes'; Run={ Get-CompuTekProcessArtifacts -ConnectionMap $connectionMap }},
+        @{Name='processes'; Run={ Get-CompuTekProcessArtifacts -ConnectionMap $connectionMap -Snapshot $Snapshot }},
         @{Name='persistence'; Run={ Get-CompuTekPersistenceArtifacts }},
         @{Name='native remote features'; Run={ Get-CompuTekNativeFeatureArtifacts }},
         @{Name='targeted files'; Run={ Get-CompuTekTargetedFileArtifacts -Catalog $catalog -LookbackDays $LookbackDays -DeepScan:$DeepScan }}
@@ -1335,7 +1339,11 @@ function Invoke-CompuTekRemoteAccessScan {
         $collectorNumber++
         Write-CompuTekScanStage -Message ("Step {0} of 10 - collecting {1}" -f $collectorNumber,$collector.Name)
         try {
-            foreach ($artifact in & $collector.Run) { if ($artifact) { $artifacts.Add($artifact) } }
+            $batch = @(& $collector.Run)
+            if ($null -ne $Snapshot -and $collector.Name -in 'persistence','uninstall registry') {
+                $Snapshot[$collector.Name] = $batch
+            }
+            foreach ($artifact in $batch) { if ($artifact) { $artifacts.Add($artifact) } }
         } catch [OperationCanceledException] {
             throw
         } catch {

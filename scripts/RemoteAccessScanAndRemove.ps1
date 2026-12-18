@@ -24,11 +24,17 @@ param(
     [ValidateRange(1,365)][int]$LookbackDays = 7,
     [switch]$IncludeHashes,
     [switch]$ReportOnly,
-    [switch]$ReviewFirst
+    [switch]$ReviewFirst,
+    [hashtable]$ReviewSession
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if ($null -ne $ReviewSession -and (
+    $MyInvocation.PSCommandPath -ne (Join-Path $PSScriptRoot 'PostScam_SystemIntegrityScanner.ps1') -or
+    !$ReviewFirst -or !$ReviewSession.Scan.IsComplete -or $ReviewSession.Attempted -or !$ReviewSession.Paths)) {
+    throw 'Removal review requires a complete, current scan.'
+}
 
 function Read-CompuTekInput {
     param([Parameter(Mandatory)][string]$Prompt)
@@ -51,7 +57,7 @@ function Complete-CompuTekRun {
         [ConsoleColor]$Color = [ConsoleColor]::Green
     )
     Write-Host $Message -ForegroundColor $Color
-    if ($env:COMPUTEK_SCANNER_APP -ne '1') { [void](Read-Host 'Press Enter to close') }
+    if (!$ReviewSession -and $env:COMPUTEK_SCANNER_APP -ne '1') { [void](Read-Host 'Press Enter to close') }
 }
 
 function Write-CompuTekResultReason {
@@ -135,6 +141,7 @@ $timestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $portableRoot = if ($env:COMPUTEK_SCANNER_PORTABLE_ROOT) { $env:COMPUTEK_SCANNER_PORTABLE_ROOT } else { $PSScriptRoot }
 $portableDataRoot = Join-Path $portableRoot ("CompuTekData\{0}" -f $env:COMPUTERNAME)
 $caseRoot = Join-Path $portableDataRoot "RemoteScanner\Cases\$timestamp"
+if ($ReviewSession) { $caseRoot = $ReviewSession.CaseRoot }
 $quarantineRoot = Join-Path $portableDataRoot "RemoteScanner\Quarantine\$timestamp"
 New-Item -Path $caseRoot -ItemType Directory -Force | Out-Null
 $remediationLog = Join-Path $caseRoot 'Remediation.log'
@@ -1692,7 +1699,7 @@ function ConvertTo-CompuTekCandidateSelection {
     return @($numbers | Sort-Object)
 }
 
-if ($env:COMPUTEK_SCANNER_APP -ne '1') { Clear-Host }
+if (!$ReviewSession -and $env:COMPUTEK_SCANNER_APP -ne '1') { Clear-Host }
 Write-Host '============================================================' -ForegroundColor Cyan
 Write-Host '  CompuTek Remote-Access Scanner and Remediation Tool' -ForegroundColor Cyan
 Write-Host '============================================================' -ForegroundColor Cyan
@@ -1704,10 +1711,12 @@ if ($DeepScan) {
 } else {
     Write-Host 'Scan mode: bounded high-risk folders. Select Full fixed-drive scan to inspect beyond the targeted depth.' -ForegroundColor Yellow
 }
-Write-Host 'Scanning. No changes are made during this phase...' -ForegroundColor Cyan
+if ($ReviewSession) { Write-Host 'Using current security scan inventory.' -ForegroundColor Cyan }
+else { Write-Host 'Scanning. No changes are made during this phase...' -ForegroundColor Cyan }
 
 try {
-    $scan = Invoke-CompuTekRemoteAccessScan -CatalogPath $catalogPath -LookbackDays $LookbackDays -DeepScan:$DeepScan -IncludeHashes:$IncludeHashes
+    if ($ReviewSession) { $scan = $ReviewSession.Scan }
+    else { $scan = Invoke-CompuTekRemoteAccessScan -CatalogPath $catalogPath -LookbackDays $LookbackDays -DeepScan:$DeepScan -IncludeHashes:$IncludeHashes }
 } catch [OperationCanceledException] {
     throw
 } catch {
@@ -1716,7 +1725,8 @@ try {
     exit 2
 }
 
-$reportPaths = Export-CompuTekScanReport -Scan $scan -Directory $caseRoot -BaseName 'BeforeRemediation'
+if ($ReviewSession) { $reportPaths = $ReviewSession.Paths }
+else { $reportPaths = Export-CompuTekScanReport -Scan $scan -Directory $caseRoot -BaseName 'BeforeRemediation' }
 Write-Host "`n==================== SCAN STATUS ====================" -ForegroundColor Cyan
 Write-Host "Artifacts inspected: $($scan.Stats.ArtifactsInspected)"
 Write-Host "Known remote product families: $($scan.Stats.KnownProducts)"
@@ -1957,6 +1967,16 @@ while ($true) {
             }
         }
     }
+    if ($ReviewSession) {
+        foreach ($item in $candidates) {
+            if ($removeNumbers -notcontains $item.Index) { continue }
+            $token = "REMOVE $($item.Index)"
+            if ((Read-CompuTekInput "Confirm $($item.Name) with $token or cancel the entire selection with Enter") -ne $token) {
+                Write-Host 'Selection cancelled. No removals started.' -ForegroundColor Yellow
+                exit 0
+            }
+        }
+    }
     $confirmationPrompt = if ($removeNumbers.Count -gt 0) {
         'Type YES to approve these decisions and remove the selected agents, R to re-enter them, or Q to abort'
     } else {
@@ -1990,6 +2010,10 @@ foreach ($candidate in $candidates) {
     $decisionById[$candidate.Id] = $decision
 }
 
+if ($ReviewSession) {
+    $ReviewSession.Attempted = $true
+    $ReviewSession.Decisions = $decisions
+}
 $decisionDocument = [pscustomobject][ordered]@{
     SchemaVersion = 3
     ComputerName = $env:COMPUTERNAME
