@@ -125,6 +125,112 @@ function Read-CompuTekInput {
     return $response
 }
 
+# This review action is deliberately separate from the full removal engine.
+# It never changes other remote-access products, files, or uninstall registrations.
+function Get-ScreenConnectServiceTargets {
+    @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object {
+        $_.Name -match '^ScreenConnect Client(?:$|[\s(])'
+    } | Sort-Object Name)
+}
+
+function Get-CurrentScreenConnectService {
+    param($Target)
+    $found = @(Get-ScreenConnectServiceTargets | Where-Object {$_.Name -ceq $Target.Name})
+    if ($found.Count -gt 1) { throw 'The exact service name is ambiguous.' }
+    if ($found.Count -eq 0) { return $null }
+    if ($found[0].PathName -cne $Target.PathName -or $found[0].DisplayName -cne $Target.DisplayName) {
+        throw 'The service configuration changed since review. Review it again before removal.'
+    }
+    return $found[0]
+}
+
+function Remove-ReviewedScreenConnectService {
+    param($Target,[string]$BackupPath)
+    $service = Get-CurrentScreenConnectService $Target
+    if (!$service) { throw 'The reviewed service is no longer present.' }
+    $registryKey = 'HKLM\SYSTEM\CurrentControlSet\Services\' + $Target.Name
+    $regExe = Join-Path $env:SystemRoot 'System32\reg.exe'
+    $scExe = Join-Path $env:SystemRoot 'System32\sc.exe'
+    $backupResult = & $regExe export $registryKey $BackupPath /y 2>&1
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $BackupPath -PathType Leaf)) {
+        throw "Service registry backup failed: $backupResult"
+    }
+    $result = Invoke-CimMethod -InputObject $service -MethodName ChangeStartMode -Arguments @{StartMode='Disabled'} -ErrorAction Stop
+    if ($result.ReturnValue -ne 0) { throw "Could not disable service (WMI return code $($result.ReturnValue))." }
+    $service = Get-CurrentScreenConnectService $Target
+    if ($service -and $service.State -ne 'Stopped') {
+        $result = Invoke-CimMethod -InputObject $service -MethodName StopService -ErrorAction Stop
+        if ($result.ReturnValue -notin 0,6) { throw "Could not stop service (WMI return code $($result.ReturnValue))." }
+    }
+    $deadline = (Get-Date).AddSeconds(20)
+    while ($service -and $service.State -ne 'Stopped' -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $service = Get-CurrentScreenConnectService $Target
+    }
+    if ($service -and $service.State -ne 'Stopped') { throw 'The service did not stop. It was disabled; check manually before retrying.' }
+    if ($service) {
+        $deleteResult = & $scExe delete ([string]$Target.Name) 2>&1
+        $deleteCode = $LASTEXITCODE
+        if ($deleteCode -notin 0,1060,1072) { throw "sc.exe delete returned $deleteCode`: $deleteResult" }
+    }
+    $deadline = (Get-Date).AddSeconds(5)
+    do {
+        $remainingService = Get-CurrentScreenConnectService $Target
+        $remainingKey = Test-Path -LiteralPath ('Registry::HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\' + $Target.Name) -ErrorAction Stop
+        if (!$remainingService -and !$remainingKey) { return }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw 'Service deletion is not yet verified. It may be marked for deletion; close service-management tools, reboot if appropriate, and check again.'
+}
+
+function Show-ScreenConnectServiceReview {
+    param([string]$Directory)
+    try { $targets = @(Get-ScreenConnectServiceTargets) }
+    catch { Write-Host "Cannot enumerate current ScreenConnect services: $_" -ForegroundColor Red; $script:fixFailed = $true; return }
+    if (!$targets.Count) { Write-Host 'No ScreenConnect Client services are currently registered.' -ForegroundColor Green; return }
+    Write-Host 'Exact ScreenConnect service cleanup | not a full uninstall. Verify authorization and alternate access before proceeding.' -ForegroundColor Yellow
+    Write-Host 'Full removal is still blocked whenever required remote-access coverage is incomplete. Only these individually reviewed service definitions may be changed here.' -ForegroundColor Yellow
+    $journal = Join-Path $Directory 'ScreenConnectServiceDecisions.jsonl'
+    for ($i = 0; $i -lt $targets.Count; $i++) {
+        $target = $targets[$i]
+        $number = $i + 1
+        Write-Host "[$number/$($targets.Count)] $($target.Name) | $($target.State) | $($target.StartMode)" -ForegroundColor Cyan
+        Write-Host "    $($target.PathName)"
+        $answer = Read-CompuTekInput "Type REMOVE $number to disable, stop and delete only this service, Enter to keep, or Q to stop"
+        if ($null -eq $answer -or $answer -eq 'Q') { break }
+        if ($answer -ne "REMOVE $number") { Write-Host 'Kept. No change.' -ForegroundColor Gray; continue }
+        $backupPath = Join-Path $Directory ("ScreenConnectService-{0}.reg" -f [guid]::NewGuid().ToString('N'))
+        $record = [ordered]@{TimeUtc=[DateTime]::UtcNow.ToString('o');Operator=[Security.Principal.WindowsIdentity]::GetCurrent().Name;Name=$target.Name;Path=$target.PathName;Backup=$backupPath;Status='Approved'}
+        $record | ConvertTo-Json -Compress | Add-Content -LiteralPath $journal -Encoding UTF8 -ErrorAction Stop
+        try {
+            Remove-ReviewedScreenConnectService -Target $target -BackupPath $backupPath
+            $record.Status = 'ServiceRemovalVerified'
+            Write-Host "Verified service definition removed: $($target.Name)" -ForegroundColor Green
+        } catch {
+            $record.Status = 'Unverified'; $record['Error'] = $_.Exception.Message
+            $script:fixFailed = $true
+            Write-Host "Service cleanup not verified: $($target.Name) | $_" -ForegroundColor Red
+        }
+        $record.TimeUtc = [DateTime]::UtcNow.ToString('o')
+        $record | ConvertTo-Json -Compress | Add-Content -LiteralPath $journal -Encoding UTF8 -ErrorAction Stop
+    }
+    Write-Host "Service decisions: $journal. Run a fresh security scan after cleanup; programs and files may remain." -ForegroundColor Cyan
+}
+
+function Open-LiveHostsFile {
+    param([string]$Directory)
+    $path = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+    try {
+        if (!(Test-Path -LiteralPath $path -PathType Leaf -ErrorAction Stop)) { throw 'The live Windows hosts file does not exist.' }
+        $backup = Join-Path $Directory ("Hosts-before-edit-{0}.txt" -f [guid]::NewGuid().ToString('N'))
+        Copy-Item -LiteralPath $path -Destination $backup -ErrorAction Stop
+        $notepad = Join-Path $env:SystemRoot 'System32\notepad.exe'
+        Start-Process -FilePath $notepad -ArgumentList ('"{0}"' -f $path) -Verb RunAs -ErrorAction Stop
+        Write-Host "Opened live hosts file: $path" -ForegroundColor Green
+        Write-Host "Backup: $backup. No entries were changed by the scanner; review and save any edits manually." -ForegroundColor Cyan
+    } catch { Write-Host "Could not open the live hosts file ($path): $_" -ForegroundColor Red }
+}
+
 function Complete-CompuTekRun {
     param([string]$Message = 'Complete')
     Write-Host $Message -ForegroundColor $(if ($script:fixFailed -or $script:Gaps.Count) {'Yellow'} else {'Green'})
@@ -1411,6 +1517,10 @@ if ($Comprehensive) {
         Write-Host 'COMPREHENSIVE SECURITY REVIEW | original evidence' -ForegroundColor Cyan
         if ($session.Attempted) { Write-Host 'Decisions saved. Use 4 for outcomes. Start a new scan for current inventory.' -ForegroundColor Cyan }
         if ($script:Gaps.Count) { Write-Host "Incomplete coverage | $($script:Gaps.Count) collection failures. Review report." -ForegroundColor Red }
+        if ($remoteScan -and !$remoteScan.IsComplete) {
+            Write-Host 'Full remote-access removal is locked because remote-access collection failed:' -ForegroundColor Red
+            foreach ($problem in @($remoteScan.Errors)) { Write-Host "  - $problem" -ForegroundColor Yellow }
+        }
         Write-Host "Remote access | $($products.Count) groups | colors indicate removal testing"
         foreach ($product in $products) {
             Write-CompuTekRemovalStatus -Findings $product.Group -Prefix "$($product.Name) | " -Compact
@@ -1418,14 +1528,16 @@ if ($Comprehensive) {
         $high = @($actionableGroups | Where-Object Severity -eq High).Count
         Write-Host "Post-scam | $high high priority" -ForegroundColor $(if ($high) {'Red'} else {'Gray'})
         Write-Host "$($actionableGroups.Count - $high) other groups | $($fixes.Count - $handledFixes.Count) optional fixes remaining" -ForegroundColor Yellow
+        if ($null -ne $allCustomHosts) { Write-Host "Hosts file | $($allCustomHosts.Count) active entries ($($customHosts.Count) custom, $($knownSecurityProductHosts.Count) recognized security-product entries). Use H to review the live file." -ForegroundColor Cyan }
         Write-Host '1 Remote access and removal    2 Security findings and fixes'
-        Write-Host '3 Open original HTML report    4 Review removal results and recheck fixes    Q Finish'
+        Write-Host '3 Open original HTML report    4 Review removal results and recheck fixes'
+        Write-Host '5 Review exact ScreenConnect services (service-only cleanup)    H Open live Windows hosts file    Q Finish'
         $choice = Read-CompuTekInput 'Choose review or Enter to finish'
         if (!$choice -or $choice -eq 'Q') { break }
         switch ($choice) {
             '1' {
                 if ($session.Attempted -or !$remoteScan.IsComplete -or !$remoteReports) {
-                    Write-Host 'Removal locked. Start a fresh complete scan for new decisions.' -ForegroundColor Yellow
+                    Write-Host 'Full removal locked. Start a fresh complete scan for new decisions, or use 5 to review exact ScreenConnect service definitions separately.' -ForegroundColor Yellow
                     break
                 }
                 & (Join-Path $PSScriptRoot 'RemoteAccessScanAndRemove.ps1') -ReviewFirst -ReviewSession $session -LookbackDays $LookbackDays -DeepScan:$DeepScan -IncludeHashes:$IncludeFileHashes
@@ -1439,6 +1551,8 @@ if ($Comprehensive) {
             }
             '3' { Open-CaseReport }
             '4' { Show-RepairVerification }
+            '5' { Show-ScreenConnectServiceReview -Directory $caseRoot }
+            'H' { Open-LiveHostsFile -Directory $caseRoot }
         }
     }
 } else {
