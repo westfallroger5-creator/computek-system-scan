@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.16.2",
+  "catalogVersion": "2026.12.31.1",
   "description": "CompuTek remote-access and remote-management software catalog. Product-specific fields are used for identification; broad terms are heuristic-only.",
   "managedIdentities": {
     "syncro": {
@@ -15,6 +15,17 @@
     "unattended access", "rmm agent", "remote management", "support client", "support agent"
   ],
   "products": [
+    {
+      "id": "msp360-rmm",
+      "name": "MSP360 RMM Agent",
+      "category": "rmm",
+      "aliases": ["msp360 rmm", "msp360 remote monitoring and management"],
+      "executables": ["rmm.agent.exe", "rmm.agent.launcher.exe"],
+      "originalFilenames": ["rmm.agent.exe", "rmm.agent.launcher.exe"],
+      "servicePatterns": ["MSP360 RMM*", "RMM.Agent.exe", "RMM.Agent.Launcher.exe"],
+      "packagePatterns": ["*MSP360*RMM*"],
+      "pathPatterns": ["*\\rmm agent\\rmm.agent.exe", "*\\rmm agent\\rmm.agent.launcher.exe"]
+    },
     {
       "id": "komari-agent",
       "name": "Komari Monitor / Komari Agent",

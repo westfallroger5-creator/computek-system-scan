@@ -4,7 +4,7 @@ CompuTek's portable Windows program for remote-access review/removal, post-scam 
 
 ## BAT and PowerShell edition (preferred)
 
-**v1.7.6** brings remote access and post-scam evidence together under option 1. Review either category in the same case. Confirm each proposed removal with REMOVE and its installation number before the final YES. Approve each supported settings change with FIX and its number. Open the original HTML report or check repair results from the review menu. Saved cases are read-only. See the [technician guide](docs/TECHNICIAN.txt).
+**v1.7.7** restores the original CT-Support five-tool launcher, with separate Post-Scam System Integrity Scanner (3) and Remote Access Scan and Remove (5) workflows. Select unwanted remote installations by number and type YES after reviewing the proposed decisions. Unselected items are kept. The combined comprehensive scan remains available under C. The newer evidence collection, protected managed-access rules, registry backups, and follow-up verification remain in place. See the [technician guide](docs/TECHNICIAN.txt).
 
 [Download the v1.7.6 technician ZIP](https://github.com/westfallroger5-creator/computek-system-scan/releases/download/v1.7.6/CompuTek-1.7.6.zip) · [Setup and verification](https://github.com/westfallroger5-creator/computek-system-scan/releases/tag/v1.7.6) · [Technician guide](docs/TECHNICIAN.txt)
 
@@ -14,9 +14,11 @@ Version 1.7.4 displays vendor removal status separately from review priority. Gr
 
 Version 1.7.3 adds Komari Agent, Net Monitor for Employees, Gorelo RMM, GoToTerm, ITarian, PDQ Connect and PDQ Deploy to the shared catalog (95 entries). Seeing winpty-agent.exe alone does not identify Net Monitor.
 
-Version 1.7.6 ships as a Windows PowerShell package. Build with build/Build-TechnicianKit.ps1 and use the packaged CompuTek.bat. The distribution launcher verifies expected script and catalog hashes. Confirm the ZIP hash independently before use. Option 1 requires LIVE before opening the removal workflow. Standalone local Compress-Archive history entries remain in supplemental review.
+Build with `build/Build-TechnicianKit.ps1` and use the packaged `CompuTek.bat`. The distribution launcher verifies expected script and catalog hashes. Confirm the ZIP hash independently before use. The scanner-tests GitHub Actions workflow provides the tested v1.7.7 ZIP and SHA-256 checksum as an artifact. The v1.7.6 release link above is the previous packaged release.
 
-Run CompuTek.bat from the extracted folder. Keep the launcher and scripts together. F quickly checks registrations, service names and processes. V opens saved results with color-coded priorities. Option 1 combines inventory, seven-day post-scam review and individually approved changes. Options 2 through 4 open the toolbox, final check and pre-clone preparation. R opens local reports. Run CompuTek.bat check to validate the package without elevation. Only run trusted copies. Scripts and catalog are editable. Keep private case data separate from distribution files.
+Run CompuTek.bat from the extracted folder. Keep the launcher and scripts together. Options 1–5: Final System Check, IT Technician Toolbox, Post-Scam, Pre-Clone, Remote Access Scan and Remove. Choose several numbers or A to run in sequence. F quickly checks registrations, service names and processes, V opens saved results, C opens the combined workflow, R opens local reports, and X exits. Post-Scam uses a 14-day lookback and H opens the actual hosts file with a backup. Run CompuTek.bat check to validate the package without elevation. Only run trusted copies. Keep private case data separate from distribution files.
+
+Detection update: 96 remote-access/RMM families including MSP360 RMM; ClickFix-style Win+R command-history leads from loaded user hives; a correlated PDFViewer maintenance task; narrowly scoped ScreenConnect credential-prompt/concealment transfer artifacts; and Opera browser extension review. See the technician guide for research links and coverage limitations. A match is a reason to review, not proof that legitimate software was used maliciously.
 
 ## Legacy Windows application
 
