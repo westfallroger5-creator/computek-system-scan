@@ -85,7 +85,13 @@ Assert-True (@($catalog.products).Count -ge 80) 'Catalog contains at least 80 re
 Assert-True (@($catalog.products.id | Sort-Object -Unique).Count -eq @($catalog.products).Count) 'Catalog product IDs are unique'
 $septemberCatalogAdditions = @('desktopnow','heartbeat-rm','immybot','miradore','monitic','myivo','netviewer','pcanywhere','remotecall','remoteview','servereye','tiflux','turbomeeting')
 Assert-True (@($septemberCatalogAdditions | Where-Object {$_ -notin $catalog.products.id}).Count -eq 0) 'The September signature update retains every reviewed new product family'
-Assert-True ($catalog.catalogVersion -eq '2026.12.16.2' -and @($catalog.managedIdentities.syncro.shopSubdomainSha256).Count -gt 0) 'The updated catalog version preserves the approved CompuTek managed-identity protection'
+Assert-True ($catalog.catalogVersion -eq '2026.12.31.1' -and @($catalog.managedIdentities.syncro.shopSubdomainSha256).Count -gt 0) 'The updated catalog version preserves the approved CompuTek managed-identity protection'
+$msp360 = New-TestEvidence @{ArtifactType='Service';Name='MSP360 RMM Agent';Path='C:\Program Files\RMM Agent\RMM.Agent.exe';FileName='RMM.Agent.exe'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $msp360 | Where-Object {$_.Product.id -eq 'msp360-rmm'}).Count -eq 1) 'MSP360 RMM service is identified with vendor-specific identity and executable'
+$msp360 = New-TestEvidence @{ArtifactType='File';FileName='document.exe';OriginalFilename='RMM.Agent.Launcher.exe';Path='C:\Users\Fixture\Downloads\document.exe'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $msp360 | Where-Object {$_.Product.id -eq 'msp360-rmm'}).Count -eq 1) 'MSP360 RMM original executable identity remains detectable after rename'
+$genericRmm = New-TestEvidence @{ArtifactType='InstalledProgram';DisplayName='RMM Agent';Path='C:\Program Files\OtherAgent'}
+Assert-True (@(Find-CompuTekProductMatch -Catalog $catalog -Evidence $genericRmm | Where-Object {$_.Product.id -eq 'msp360-rmm'}).Count -eq 0) 'Generic RMM Agent label alone is not attributed to MSP360'
 Assert-True (@($catalog.products | Where-Object {$_.id -in @('gotoassist','goto-opener','team-remote-desktop','vnc-viewer-generic')}).Count -eq 4) 'The signature update does not remove existing GoTo, Store-app, or generic VNC coverage'
 Assert-True (Test-CompuTekTrustedMicrosoftApplication -Path 'C:\Users\Victim\AppData\Local\Microsoft\Teams\current\Teams.exe' -CompanyName 'Microsoft Corporation' -Signer 'CN=Microsoft Corporation' -SignatureStatus 'Valid') 'A valid Microsoft-signed Teams executable in its expected per-user folder is trusted'
 Assert-True (Test-CompuTekTrustedMicrosoftApplication -Path 'C:\Users\Victim\AppData\Local\Microsoft\OneDrive\OneDrive.exe' -CompanyName 'Microsoft Corporation' -Signer 'CN=Microsoft Corporation' -SignatureStatus 'Valid') 'A valid Microsoft-signed OneDrive executable in its expected per-user folder is trusted'

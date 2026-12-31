@@ -47,3 +47,13 @@ function Read-CompuTekInput($Prompt){
 $transcript=(& ([scriptblock]::Create($loop.Extent.Text)) 6>&1 | Out-String)
 if($script:answers.Count -or $transcript -notmatch '(?s)MANUAL REMOVAL.*VERIFIED.*Which agent numbers should be removed.*Manual item selected.*Type YES' -or $transcript -notmatch '(?s)Manual item selected.*\[KEEP\s*\].*\[REMOVE\].*REMOVAL: VERIFIED'){throw $transcript}
 Write-Host 'PASS pre-REMOVE status, confirmation, manual warning and re-entry'
+
+# The classic menu defaults every unselected item to keep. Exercise the same
+# decision loop, without loading any executable scanner or removal routines.
+$ClassicReview=$true
+$script:answers=[Collections.Generic.Queue[string]]::new()
+foreach($answer in '2,3','R','3','YES'){$script:answers.Enqueue($answer)}
+$transcript=(& ([scriptblock]::Create($loop.Extent.Text)) 6>&1 | Out-String)
+if($script:answers.Count -or $transcript -notmatch '(?s)Enter number\(s\) to remove.*\[KEEP\s*\].*\[REMOVE\].*Type YES.*Enter number\(s\).*\[KEEP\s*\].*\[KEEP\s*\].*\[REMOVE\]'){throw $transcript}
+if($transcript -match 'Which agent numbers should be kept'){throw 'Classic prompts required an unnecessary KEEP selection'}
+Write-Host 'PASS classic numbered removal, unselected items kept, revision and final YES'

@@ -17,7 +17,8 @@ param(
     [switch]$IncludeFileHashes,
     [switch]$ExtendedForensics,
     [switch]$Comprehensive,
-    [switch]$OfferFixes
+    [switch]$OfferFixes,
+    [switch]$ServiceReviewOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -249,6 +250,7 @@ if (-not (Test-IsAdministrator)) {
     if ($ExtendedForensics) { $arguments += '-ExtendedForensics' }
     if ($Comprehensive) { $arguments += '-Comprehensive' }
     if ($OfferFixes) { $arguments += '-OfferFixes' }
+    if ($ServiceReviewOnly) { $arguments += '-ServiceReviewOnly' }
     Start-Process powershell.exe -ArgumentList $arguments -Verb RunAs
     exit
 }
@@ -281,11 +283,19 @@ $script:Supplemental = New-Object System.Collections.Generic.List[object]
 $script:Gaps = New-Object System.Collections.Generic.List[string]
 $script:CoverageNotes = New-Object System.Collections.Generic.List[string]
 $script:TextLog = Join-Path $caseRoot 'PostScam_Audit.log'
+if ($ServiceReviewOnly) {
+    $script:fixFailed = $false
+    Write-Host "Exact ScreenConnect service review | Case folder: $caseRoot" -ForegroundColor Cyan
+    Show-ScreenConnectServiceReview -Directory $caseRoot
+    Complete-CompuTekRun 'Service review complete. This was not a full security scan or uninstall.'
+    if ($script:fixFailed) { exit 8 }
+    exit 0
+}
 $script:ActionableCategories = @(
     'RemoteAccess','PersistenceEvent','SecurityEvent','RemoteSession','SuspiciousExecution',
     'SecurityControl','SysmonEvidence','Persistence','WmiPersistence','RegistryBackdoor',
     'RemoteAccessKey','NetworkConnection','FirewallBackdoor','NetworkConfiguration',
-    'BrowserExtension','ExecutionArtifact'
+    'BrowserExtension','ExecutionArtifact','ScamArtifact'
 )
 
 $remoteTerms = @($catalog.products | ForEach-Object { @($_.aliases) + @($_.executables) } | Where-Object {$_} | ForEach-Object {[regex]::Escape([string]$_)} | Sort-Object -Unique)
@@ -316,6 +326,30 @@ function Test-CompuTekPostScamPersistenceText {
         $Text -match $suspiciousCommandRegex -or
         (Test-CompuTekPostScamUserWritableRisk $Text)
     )
+}
+
+function Get-CompuTekRunMruSeverity {
+    param([AllowNull()][string]$Command)
+    if ([string]::IsNullOrWhiteSpace($Command)) { return $null }
+    # A Run-dialog history entry is only a lead. Require a script host or
+    # execution utility plus suspicious arguments; a plain PowerShell launch,
+    # normal URL or ordinary administrative utility is not sufficient.
+    if ($Command -notmatch '(?i)(?<![a-z0-9_])(?:powershell|pwsh|cmd|mshta|rundll32|wscript|cscript|curl|wget|msiexec|regsvr32|bitsadmin)(?:\.exe)?(?![a-z0-9_.-])') { return $null }
+    if ($Command -match '(?i)(?:\s-(?:e|en|enc|encodedcommand)\s+[a-z0-9+/=]{12,}|\b(?:downloadstring|downloadfile|frombase64string|invoke-expression|iex)\b|\b(?:mshta|regsvr32)(?:\.exe)?\b[^\r\n]*https?://|\b(?:curl|wget|invoke-webrequest|iwr)\b[^\r\n]*https?://|\bmsiexec(?:\.exe)?\b[^\r\n]*https?://)') { return 'High' }
+    if ($Command -match '(?i)(?:\s-(?:executionpolicy|ep)\s+bypass|\s-(?:windowstyle|w)\s+hidden|https?://|(?:%temp%|%appdata%|%localappdata%|\\appdata\\|\\downloads\\|\\windows\\temp\\)[^\r\n]*\.(?:ps1|hta|js|vbs|cmd|bat)\b)') { return 'Medium' }
+    return $null
+}
+
+function Test-CompuTekClickFixMaintenanceTask {
+    param($Artifact)
+    return ($Artifact.ArtifactType -eq 'ScheduledTask' -and ([string]$Artifact.Name -match '(?i)(?:^|\\)PDFViewerMaintenance$' -or [string]$Artifact.DisplayName -match '(?i)(?:^|\\)PDFViewerMaintenance$') -and
+        [string]$Artifact.CommandLine -match '(?i)\\PDFViewer\\(?:maintenance\\maintenance|run-ai)\.ps1\b')
+}
+
+function Test-CompuTekScreenConnectStagingArtifact {
+    param([AllowNull()][string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    return ($Path -match '(?i)\\Documents\\ScreenConnect\\Temp\\(?:SCHider\.exe|WindowsSecurity_PIN\.exe|WindowsSecurity_Password\.exe|WindowsPassKey\.exe|PhoneLinkPrompt\.exe|HideMouseApp\.dll|HideFromControlPanel\.exe)$')
 }
 
 function Write-CompuTekResultReason {
@@ -487,9 +521,11 @@ function Get-CompuTekPostScamReason {
             return ('Windows recorded {0} Remote Desktop session event(s) during the lookback. User: {1}; source: {2}.{3} Session records are included so the technician can verify that the timing and account were expected.' -f $count,$user,$source,$sourceMeaning)
         }
         'SuspiciousExecution' {
+            if ($sample.Source -eq 'RunMRU') { return 'A loaded Windows user hive retained a Run-dialog command with download, script execution or concealment characteristics associated with ClickFix scams. Individual entry dates are unavailable; this is a historical review lead, not proof of infection.' }
             $scriptPath = [string](Get-CompuTekPostScamFirstDataValue -Items $records -Names @('Path'))
             return ('PowerShell logging recorded {0} script block or command event(s) matching a high-risk execution pattern such as an encoded command, downloader, credential tool, signed-binary proxy, or data-staging utility. Script path: {1}. The match requires command behavior; PowerShell starting or stopping is not enough.' -f $count,$(if($scriptPath){$scriptPath}else{'not recorded'}))
         }
+        'ScamArtifact' { return 'A specifically named credential-prompt or concealment file was found in the ScreenConnect temporary transfer directory described in Microsoft threat research. Both name and directory must match; presence does not establish that the file executed.' }
         'ExecutionArtifact' {
             $latestExecution = @($records.TimeCreatedUtc | Where-Object {$_} | Sort-Object -Descending | Select-Object -First 1)[0]
             return ('Windows Prefetch indicates that {0} executed, most recently at {1}. Prefetch proves program execution, but does not identify who ran it or whether a remote connection occurred. It is included only when the executable matches a credential, transfer, or other high-risk utility.' -f $sample.Name,$latestExecution)
@@ -521,9 +557,13 @@ function Get-CompuTekPostScamReviewStep {
         }
         'FirewallBackdoor' { return 'Confirm the named program and folder belong to an approved remote-support product. If not, use the Remote-access scan for technician-approved removal, then verify the executable and its inbound firewall rules are gone.' }
         'RemoteSession' { return 'Compare the user, source address, and timestamps with the customer and technician schedule. A LOCAL source is local session activity; an unfamiliar external address or account needs investigation.' }
-        'SuspiciousExecution' { return 'Expand Technical evidence and review the exact command and script path. Do not remove PowerShell itself. Investigate the downloaded file, account, or persistence mechanism that launched an unexpected command.' }
+        'SuspiciousExecution' {
+            if ($sample.Source -eq 'RunMRU') { return 'Ask the user whether a fake CAPTCHA or support prompt instructed them to paste a command into Win+R. Correlate with PowerShell/Defender events, browser downloads and persistence; never execute a recovered command.' }
+            return 'Expand Technical evidence and review the exact command and script path. Do not remove PowerShell itself. Investigate the downloaded file, account, or persistence mechanism that launched an unexpected command.'
+        }
         'ExecutionArtifact' { return 'Identify the executable in the Remote-access inventory and ask whether it was intentionally used at the recorded time. Prefetch alone is not proof of malicious access.' }
         'Persistence' { return 'Confirm the Run key, task, service, or Startup item with the customer. Use the remote access review when it belongs to unwanted support software; otherwise preserve evidence before disabling it.' }
+        'ScamArtifact' { return 'Preserve the file and its hash, check Defender detection history and other scam evidence, and confirm the related ScreenConnect installation is authorized. Do not launch the file.' }
         'PersistenceEvent' { return 'Review the service/task name, command, creator, and timestamp. Confirm it belongs to Windows or approved software before changing it.' }
         'WmiPersistence' { return 'Inspect the consumer command/script and its filter-to-consumer binding. Preserve the WMI details before removal; an unfamiliar executable or script requires technician investigation.' }
         'RegistryBackdoor' { return 'Compare the value with Windows defaults and preserve an export before changing it. Escalate unfamiliar IFEO, Winlogon, AppInit, or SilentProcessExit entries.' }
@@ -1043,6 +1083,10 @@ Write-Audit "`n[5/12] Autoruns, scheduled tasks, WMI subscriptions, and registry
 try {
     if (!$snapshot.ContainsKey('persistence')) { $snapshot['persistence'] = @(Get-CompuTekPersistenceArtifacts) }
     foreach ($artifact in $snapshot['persistence']) {
+        if (Test-CompuTekClickFixMaintenanceTask $artifact) {
+            Add-Evidence -Category 'Persistence' -Severity 'High' -Name 'ClickFix-associated PDFViewer maintenance task' -Details ("Exact task and campaign-specific script path; command={0}. Verify that this task is unauthorized before changing it." -f (Protect-CommandText $artifact.CommandLine)) -Path $artifact.Path -Source $artifact.Source
+            continue
+        }
         $matches = @(Find-CompuTekProductMatch -Catalog $catalog -Evidence $artifact)
         $isTrustedApplication = Test-CompuTekTrustedApplication -Path $artifact.Path -CompanyName $artifact.CompanyName -Signer $artifact.Signer -SignatureStatus $artifact.SignatureStatus -ArtifactType $artifact.ArtifactType -Name $artifact.Name -CommandLine $artifact.CommandLine
         $isUserWritable = (Test-CompuTekUserWritablePath $artifact.Path)
@@ -1055,6 +1099,28 @@ try {
         }
     }
 } catch { Add-Gap "Persistence inventory failed: $($_.Exception.Message)" }
+
+# Windows Run history can survive a ClickFix incident even without script-block
+# logging. Read loaded user hives only; never mount, edit or execute entries.
+Add-CoverageNote 'Run-dialog history (RunMRU) covers loaded Windows user hives only. Entry-specific timestamps are unavailable; older entries can appear. Offline profiles were not mounted.'
+try {
+    $loadedUserHives = @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop | Where-Object {$_.PSChildName -match '^S-1-(?:5-21|12-1)-[\d-]+$'})
+    if (!$loadedUserHives.Count) { Add-CoverageNote 'No loaded interactive user hives were found for Run-dialog history.' }
+    foreach ($hive in $loadedUserHives) {
+        $sid = [string]$hive.PSChildName
+        $runMruPath = "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU"
+        try {
+            if (!(Test-Path -LiteralPath $runMruPath -ErrorAction Stop)) { continue }
+            $key = Get-Item -LiteralPath $runMruPath -ErrorAction Stop
+            foreach ($valueName in @($key.GetValueNames() | Where-Object {$_ -match '^[a-z]$'})) {
+                $command = [string]$key.GetValue($valueName,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                $severity = Get-CompuTekRunMruSeverity $command
+                if (!$severity) { continue }
+                Add-Evidence -Category 'SuspiciousExecution' -Severity $severity -Name 'Suspicious Windows Run-dialog command (possible ClickFix)' -Details ("RunMRU value {0}: {1}; entry time unknown" -f $valueName,(Protect-CommandText $command)) -Path $runMruPath -User $sid -Source 'RunMRU'
+            }
+        } catch { Add-Gap "Run-dialog history could not be read for $sid`: $($_.Exception.Message)" }
+    }
+} catch { Add-Gap "Loaded user registry hives for Run-dialog history could not be enumerated: $($_.Exception.Message)" }
 
 foreach ($className in '__EventFilter','CommandLineEventConsumer','ActiveScriptEventConsumer','__FilterToConsumerBinding') {
     try {
@@ -1304,6 +1370,31 @@ try {
     }
 } catch { Add-Gap "Prefetch could not be collected (it may be disabled): $($_.Exception.Message)" }
 
+# ------------------ FOCUSED SCAM TRANSFER ARTIFACTS ------------------
+# Inspect narrow evidence locations observed when a scammer used ScreenConnect
+# to stage deceptive credential prompts and concealment software. No broad
+# Documents scan or removal takes place.
+try {
+    foreach ($profile in @(Get-ChildItem -LiteralPath (Join-Path $env:SystemDrive 'Users') -Directory -Force -ErrorAction Stop)) {
+        if (($profile.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        $documentRoots = @((Join-Path $profile.FullName 'Documents'))
+        try { $documentRoots += @(Get-ChildItem -LiteralPath $profile.FullName -Filter 'OneDrive*' -Directory -Force -ErrorAction Stop | Where-Object {($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0} | ForEach-Object {Join-Path $_.FullName 'Documents'}) }
+        catch { Add-Gap "OneDrive transfer locations could not be enumerated for $($profile.Name): $($_.Exception.Message)" }
+        foreach ($documentRoot in $documentRoots) {
+            $transferRoot = Join-Path $documentRoot 'ScreenConnect\Temp'
+            if (!(Test-Path -LiteralPath $transferRoot -PathType Container -ErrorAction Stop)) { continue }
+            $transferItem = Get-Item -LiteralPath $transferRoot -Force -ErrorAction Stop
+            if (($transferItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Add-CoverageNote "Skipped redirected ScreenConnect transfer folder: $transferRoot"; continue }
+            foreach ($file in @(Get-ChildItem -LiteralPath $transferRoot -Force -File -ErrorAction Stop)) {
+                if (!(Test-CompuTekScreenConnectStagingArtifact $file.FullName)) { continue }
+                if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Add-CoverageNote "Skipped redirected ScreenConnect transfer artifact: $($file.FullName)"; continue }
+                $evidence = Get-CompuTekFileEvidence -Path $file.FullName -IncludeHash:$IncludeFileHashes
+                Add-Evidence -Category 'ScamArtifact' -Severity 'Medium' -Name 'ScreenConnect scam-associated transfer artifact' -Details 'Exact campaign-associated name in the ScreenConnect Temp folder. Review the file and related remote-access evidence; execution is not established.' -TimeCreated $file.LastWriteTime -Path $file.FullName -User $profile.Name -Source 'ScreenConnect transfer directory' -Data $evidence
+            }
+        }
+    }
+} catch { Add-Gap "ScreenConnect transfer artifact collection failed: $($_.Exception.Message)" }
+
 # ------------------ BROWSER EXTENSIONS ------------------
 Write-Audit "`n[9/12] Browser extensions with remote or high-risk permissions" 'Cyan'
 $highRiskPermissions = @('nativeMessaging','desktopCapture','tabCapture','proxy','debugger','management')
@@ -1311,7 +1402,9 @@ foreach ($profile in Get-ChildItem (Join-Path $env:SystemDrive 'Users') -Directo
     foreach ($browserRoot in @(
         (Join-Path $profile.FullName 'AppData\Local\Google\Chrome\User Data'),
         (Join-Path $profile.FullName 'AppData\Local\Microsoft\Edge\User Data'),
-        (Join-Path $profile.FullName 'AppData\Local\BraveSoftware\Brave-Browser\User Data')
+        (Join-Path $profile.FullName 'AppData\Local\BraveSoftware\Brave-Browser\User Data'),
+        (Join-Path $profile.FullName 'AppData\Roaming\Opera Software\Opera Stable'),
+        (Join-Path $profile.FullName 'AppData\Roaming\Opera Software\Opera GX Stable')
     )) {
         if (-not (Test-Path -LiteralPath $browserRoot)) { continue }
         foreach ($manifestFile in Get-CompuTekCandidateFilesSafe -Root $browserRoot -Extensions @('.json') -MaxDepth 6 | Where-Object {$_.Name -eq 'manifest.json' -and $_.FullName -match '\\Extensions\\'}) {
@@ -1452,13 +1545,14 @@ Write-Host "`n=============== ACTIONABLE POST-SCAM FINDINGS ===============" -Fo
 if ($actionableGroups.Count -eq 0) {
     Write-Host 'No actionable persistence, hidden-access, or customer-harm indicators were identified.' -ForegroundColor Green
 } else {
-    foreach ($finding in @($actionableGroups | Select-Object -First 8)) {
+    $displayedGroups = if ($OfferFixes -and !$Comprehensive -and $env:COMPUTEK_SCANNER_APP -ne '1') { @($actionableGroups) } else { @($actionableGroups | Select-Object -First 8) }
+    foreach ($finding in $displayedGroups) {
         $color = if ($finding.Severity -eq 'High') {'Red'} else {'Yellow'}
         Write-Host ("[{0}] {1}: {2} ({3} occurrence(s))" -f $finding.Severity,(Get-CompuTekPostScamCategoryLabel $finding.Category),$finding.Name,$finding.Occurrences) -ForegroundColor $color
         if ($finding.Path) { Write-Host ("    {0}" -f $finding.Path) -ForegroundColor Gray }
     }
-    if ($actionableGroups.Count -gt 8) {
-        Write-Host ("...{0} additional finding group(s) are in the easy-to-read report." -f ($actionableGroups.Count - 8)) -ForegroundColor Yellow
+    if ($actionableGroups.Count -gt @($displayedGroups).Count) {
+        Write-Host ("...{0} additional finding group(s) are in the easy-to-read report." -f ($actionableGroups.Count - @($displayedGroups).Count)) -ForegroundColor Yellow
     }
 }
 Write-Host ("Collection failures: {0}" -f $script:Gaps.Count) -ForegroundColor $(if($script:Gaps.Count){'Yellow'}else{'Green'})
@@ -1556,8 +1650,25 @@ if ($Comprehensive) {
         }
     }
 } else {
-    Open-CaseReport
-    if ($OfferFixes) { Show-PostScamFixes -Items $fixes -Directory $caseRoot }
+    if ($OfferFixes -and $env:COMPUTEK_SCANNER_APP -ne '1') {
+        if ($null -ne $allCustomHosts) {
+            Write-Host "Hosts file: $hostsPath | $($allCustomHosts.Count) active entries ($($customHosts.Count) custom, $($knownSecurityProductHosts.Count) recognized security-product entries)" -ForegroundColor Cyan
+            foreach ($line in @($allCustomHosts | Select-Object -First 20)) { Write-Host "  $line" -ForegroundColor Gray }
+        }
+        while ($true) {
+            Write-Host 'H Open live Windows hosts file    O Open HTML report    F Review supported fixes    Q Finish' -ForegroundColor Cyan
+            $choice = Read-CompuTekInput 'Choose an action or press Enter to finish'
+            if (!$choice -or $choice -eq 'Q') { break }
+            switch ($choice) {
+                'H' { Open-LiveHostsFile -Directory $caseRoot }
+                'O' { Open-CaseReport }
+                'F' { Show-PostScamFixes -Items $fixes -Directory $caseRoot }
+            }
+        }
+    } else {
+        Open-CaseReport
+        if ($OfferFixes) { Show-PostScamFixes -Items $fixes -Directory $caseRoot }
+    }
 }
 if ($script:fixFailed) {
     Complete-CompuTekRun 'Attention required. Review case decisions, verification results and collection gaps before further work.'

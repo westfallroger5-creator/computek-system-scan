@@ -1,4 +1,4 @@
-COMPUTEK 1.7.6    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
+COMPUTEK 1.7.7    |    TECHNICIAN FIELD GUIDE    |    WINDOWS POWERSHELL
 
 BEFORE STARTING
 Verify the ZIP SHA-256 against the release message. Extract the entire folder
@@ -9,21 +9,27 @@ Stop on integrity errors. Re-extract a verified copy. Use the BAT entry point.
 SCAN AND REVIEW
 F   Fast check of loaded-user and machine registrations, processes and
     services. It misses downloads, dormant files and persistence.
-1   Comprehensive security scan. One targeted inventory plus seven days of
-    post-scam evidence. Review gaps before acting. Choose in either order.
-    1 Remote access. V shows details. LIVE starts KEEP and REMOVE review.
-      Use installation numbers. Repeat REMOVE n for each proposed removal,
-      then YES to apply. A mismatch cancels the whole selection. A fresh
-      verification scan follows removal. Start a new scan for new decisions.
-    2 Security findings. Red means high priority. Yellow means review.
-      See OPTIONAL FIXES below. Check the report for manual steps.
-    3 Open the combined HTML report showing evidence before changes.
-    4 Review recorded removal outcomes and recheck approved settings.
-    Q or Enter finishes. No changes occur without specific approval.
+1   Final System Check.
+2   IT Technician Toolbox.
+3   Post-Scam System Integrity Scanner (14-day lookback, full color summary).
+    H opens the live hosts file in elevated Notepad after a backup; O opens
+    the HTML report; F offers optional individually approved fixes. Enter or
+    Q finishes. The scanner does not edit hosts automatically.
+4   Pre-Clone Preparation.
+5   Remote Access Scan and Remove. Enter unwanted installation numbers,
+    e.g. 1,3. All unselected software is kept. Review the displayed list and
+    type YES to apply only those removals, or R to revise; Q aborts. A selects
+    all numbered items (including manual items). Verified managed access has
+    no removal number. If broad required coverage is incomplete, S offers
+    exact ScreenConnect service-only cleanup with individual approval, a
+    registry backup and verification; it does not remove software files.
+C   Optional combined comprehensive security scan and review (7-day lookback).
+A   Launch the five independent tools sequentially after confirmation. You
+    can also enter several tool numbers (e.g. 3,5) to run them in order.
 V   View a saved case. Select a number or A for all. O opens post-scam HTML.
     Saved reports cannot authorize fixes or removal.
-R   Open the private CompuTekData folder. Q exits.
-2-4 Technician toolbox, final check and pre-clone can change the machine.
+R   Open the private CompuTekData folder. X or Q exits.
+1,2,4 and approved removal/fixes can change the machine.
 
 OPTIONAL FIXES IN SECURITY REVIEW
 Press Enter to finish without changes. REVIEW lists supported changes one
@@ -68,22 +74,36 @@ provider, ITarian with its tenant administrator and PDQ Connect with its
 organization administrator. PDQ Deploy testing does not cover PDQ Connect.
 Check GoToTerm's publisher and path. File-only matches, different versions
 and older reports lacking MSI evidence can also be yellow. If unsure, keep
-the item and escalate. Run option 1 for a fresh inventory.
+the item and escalate. Run option 5 for a fresh inventory.
 
 BEFORE YOU CONFIRM
-REMOVE ALL includes manual items. Red is a warning, not an automatic block.
+Selecting A includes manual items. Red is a warning, not an automatic block.
 Example with two numbered items: if 1 needs manual handling and 2 is approved
-for automated removal, enter KEEP 1, then REMOVE 2. Check the proposed list.
+for automated removal, enter 2 only. Check the proposed list.
 If a manual item shows REMOVE, enter R and correct it. Q cancels.
 
 AUTHORIZED REMOVAL ONLY
-1   LIVE opens the interactive removal workflow. Confirm customer permission,
+5   Opens the interactive removal workflow. Confirm customer permission,
     backups and an alternate support connection. Verify owner, installation
     path, version and signer. Never remove your active support agent.
     Verified managed access stays protected. If ownership is uncertain, Q
-    aborts. KEEP ALL followed by REMOVE NONE retains the reviewed software.
-    Every item needs one decision. R revises decisions. YES executes them.
-    Check the verification report. Reboot if required and run 1 again.
+    aborts. Unselected items remain kept. R revises decisions. YES executes
+    only the selected removals. Check the verification report. Reboot if
+    required and run 5 again.
     Escalate incomplete coverage or remaining tools. Do not force cleanup.
 
 Keep case files on approved storage. Never redistribute used media or logs.
+
+DETECTION UPDATE (2026-12-31)
+The catalog retains previous coverage and adds MSP360 RMM, observed in phishing
+campaigns delivering unwanted remote-management access. A legitimate agent
+match requires authorization review, not automatic removal. The post-scam
+scanner checks loaded-user RunMRU history for risky ClickFix-style commands,
+the specific PDFViewer maintenance task/script combination, and narrow
+ScreenConnect transfer-folder artifacts. RunMRU entries are undated and
+offline hives are not mounted. Findings are review leads, not proof of abuse.
+Opera and Opera GX extension directories are included in browser review.
+Sources:
+https://www.microsoft.com/en-us/security/blog/2026/09/29/phishing-abuses-rmm-tools-persistent-access/
+https://www.microsoft.com/en-us/security/blog/2026/12/08/clickfix-campaign-targets-crypto-users-with-ai-coding-agent/
+https://www.microsoft.com/en-us/security/blog/2025/08/21/think-before-you-clickfix-analyzing-the-clickfix-social-engineering-technique/

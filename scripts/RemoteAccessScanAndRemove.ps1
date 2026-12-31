@@ -25,6 +25,7 @@ param(
     [switch]$IncludeHashes,
     [switch]$ReportOnly,
     [switch]$ReviewFirst,
+    [switch]$ClassicReview,
     [hashtable]$ReviewSession
 )
 
@@ -122,6 +123,7 @@ if (-not (Test-IsAdministrator)) {
     if ($IncludeHashes) { $argumentList += '-IncludeHashes' }
     if ($ReportOnly) { $argumentList += '-ReportOnly' }
     if ($ReviewFirst) { $argumentList += '-ReviewFirst' }
+    if ($ClassicReview) { $argumentList += '-ClassicReview' }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $argumentList -Verb RunAs
     exit
 }
@@ -1748,10 +1750,16 @@ if (@($scan.Warnings).Count -gt 0) {
 if (-not $scan.IsComplete) {
     Write-Host ''
     Write-Host 'REMEDIATION LOCKED: Required scan coverage is incomplete.' -ForegroundColor Red
-    Write-Host 'No KEEP/REMOVE choices will be offered and no software will be changed. Correct the collector or access errors, then run the scan again.' -ForegroundColor Yellow
+    Write-Host 'Full software removal will not be offered. Correct the collector or access errors, then run the scan again.' -ForegroundColor Yellow
     Write-Host "JSON report: $($reportPaths.Json)" -ForegroundColor DarkGray
     Write-Host "CSV report:  $($reportPaths.Csv)" -ForegroundColor DarkGray
     Write-Host "Startup inventory: $($reportPaths.StartupCsv)" -ForegroundColor DarkGray
+    if ($ClassicReview -and !$ReportOnly) {
+        Write-Host 'S reviews only the current exact ScreenConnect services, with separate approval and registry backups. Full removal remains locked.' -ForegroundColor Yellow
+        if ((Read-CompuTekInput 'Enter S for ScreenConnect service-only cleanup, or Enter to finish') -eq 'S') {
+            & (Join-Path $PSScriptRoot 'PostScam_SystemIntegrityScanner.ps1') -ServiceReviewOnly
+        }
+    }
     Write-CompuTekResultReason -Message (Get-CompuTekAttentionReason -VerificationErrors @($scan.Errors))
     Complete-CompuTekRun 'Scan incomplete - remediation was blocked and technician attention is required.' Yellow
     exit 3
@@ -1888,12 +1896,16 @@ Write-Host "  $($reportPaths.Csv)" -ForegroundColor DarkGray
 Write-Host "  Startup items: $($reportPaths.StartupCsv)" -ForegroundColor DarkGray
 Write-Host 'A finding is not proof of malicious use. Verify company-approved support tools before removal.' -ForegroundColor Yellow
 
-$technicianName = ''
-while ([string]::IsNullOrWhiteSpace($technicianName)) {
-    $technicianName = Read-CompuTekInput 'Technician name or initials (required; Q quits without changes)'
-    if ($technicianName -match '^[Qq]$') { exit 0 }
+$technicianName = "$env:USERDOMAIN\$env:USERNAME"
+$caseReference = ''
+if (!$ClassicReview) {
+    $technicianName = ''
+    while ([string]::IsNullOrWhiteSpace($technicianName)) {
+        $technicianName = Read-CompuTekInput 'Technician name or initials (required; Q quits without changes)'
+        if ($technicianName -match '^[Qq]$') { exit 0 }
+    }
+    $caseReference = Read-CompuTekInput 'Ticket/case reference (optional)'
 }
-$caseReference = Read-CompuTekInput 'Ticket/case reference (optional)'
 $decisionPath = Join-Path $caseRoot 'TechnicianDecisions.json'
 $decisions = @()
 $decisionById = @{}
@@ -1902,13 +1914,30 @@ foreach ($protectedCandidate in $protectedCandidates) {
 }
 
 Write-Host "`nClassify only the numbered review items. Protected CompuTek access cannot be selected or removed." -ForegroundColor Cyan
-Write-Host 'Safe choice when unsure: KEEP ALL, then REMOVE NONE, and ask a senior technician.' -ForegroundColor Green
-Write-Host 'Other examples: KEEP 1,3-5    KEEP NONE    REMOVE 2,6-8    REMOVE ALL    OPEN 1' -ForegroundColor Gray
-Write-Host 'At either decision prompt, type OPEN followed by agent numbers to show detected installer/portable files in Downloads, Desktop, Temp, or another non-installed location. The prompt will then repeat.' -ForegroundColor Green
+if ($ClassicReview) {
+    Write-Host 'Select only unwanted tools by number. Unselected items are kept. Use alternate access and verify ownership before removing your remote support software.' -ForegroundColor Green
+    Write-Host 'Examples: 1,3-5    A = all numbered items (including manual items)    OPEN 1    Q = quit' -ForegroundColor Gray
+} else {
+    Write-Host 'Safe choice when unsure: KEEP ALL, then REMOVE NONE, and ask a senior technician.' -ForegroundColor Green
+    Write-Host 'Other examples: KEEP 1,3-5    KEEP NONE    REMOVE 2,6-8    REMOVE ALL    OPEN 1' -ForegroundColor Gray
+    Write-Host 'At either decision prompt, type OPEN followed by agent numbers to show detected installer/portable files in Downloads, Desktop, Temp, or another non-installed location. The prompt will then repeat.' -ForegroundColor Green
+}
 $keepNumbers = @()
 $removeNumbers = @()
 while ($true) {
     try {
+        if ($ClassicReview) {
+            $removeAnswer = Read-CompuTekInput 'Enter number(s) to remove (e.g. 1,3), A to select all, OPEN numbers, or Q/Enter to quit'
+            if ([string]::IsNullOrWhiteSpace($removeAnswer) -or $removeAnswer -match '^\s*[Qq]\s*$') { Write-Host 'No changes made.' -ForegroundColor Green; exit 0 }
+            if ($removeAnswer -match '(?i)^\s*OPEN\b') {
+                $openNumbers = @(ConvertTo-CompuTekCandidateSelection -Text $removeAnswer -Maximum $candidates.Count -ExpectedAction OPEN)
+                foreach ($number in $openNumbers) { Open-CandidateInstallerFiles $candidates[$number - 1] }
+                continue
+            }
+            if ($removeAnswer.Trim() -ieq 'A') { $removeAnswer = 'REMOVE ALL' }
+            $removeNumbers = @(ConvertTo-CompuTekCandidateSelection -Text $removeAnswer -Maximum $candidates.Count -ExpectedAction REMOVE)
+            $keepNumbers = @(1..$candidates.Count | Where-Object {$_ -notin $removeNumbers})
+        } else {
         $keepAnswer = Read-CompuTekInput 'Which agent numbers should be kept? Type KEEP numbers, KEEP NONE, OPEN numbers, or Q to abort'
         if ($keepAnswer -match '^[Qq]$') { Write-Host 'Technician review aborted. Nothing was changed.' -ForegroundColor Yellow; exit 0 }
         if ($keepAnswer -match '(?i)^\s*OPEN\b') {
@@ -1934,9 +1963,11 @@ while ($true) {
             $removeNumbers = @(ConvertTo-CompuTekCandidateSelection -Text $removeAnswer -Maximum $candidates.Count -ExpectedAction REMOVE)
             break
         }
+        }
     } catch {
         Write-Host $_.Exception.Message -ForegroundColor Yellow
-        Write-Host 'Re-enter both KEEP and REMOVE selections.' -ForegroundColor Yellow
+        if ($ClassicReview) { Write-Host 'Re-enter the removal selection.' -ForegroundColor Yellow }
+        else { Write-Host 'Re-enter both KEEP and REMOVE selections.' -ForegroundColor Yellow }
         continue
     }
 
@@ -1985,7 +2016,8 @@ while ($true) {
     $decisionConfirmation = Read-CompuTekInput $confirmationPrompt
     if ($decisionConfirmation -match '^[Qq]$') { Write-Host 'Technician review aborted. Nothing was changed.' -ForegroundColor Yellow; exit 0 }
     if ($decisionConfirmation -ieq 'YES') { break }
-    Write-Host 'Selections were not confirmed. Re-enter both lists.' -ForegroundColor Yellow
+    if ($ClassicReview) { Write-Host 'Selections were not confirmed. Re-enter the removal selection.' -ForegroundColor Yellow }
+    else { Write-Host 'Selections were not confirmed. Re-enter both lists.' -ForegroundColor Yellow }
 }
 
 foreach ($candidate in $candidates) {

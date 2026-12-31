@@ -1,7 +1,16 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $launcher=Get-Content (Join-Path $root 'Start-CompuTek.ps1') -Raw
-if (!$launcher.Contains("'1'='PostScam_SystemIntegrityScanner.ps1'") -or !$launcher.Contains('-Comprehensive') -or $launcher.Contains('-OfferFixes')) {throw 'Menu routes changed'}
+foreach ($route in "'1'='FinalSystemCheck_CompuTek.ps1'","'2'='IT_Technician_Toolbox.ps1'","'3'='PostScam_SystemIntegrityScanner.ps1'","'4'='PreClone.ps1'","'5'='RemoteAccessScanAndRemove.ps1'","'C'='PostScam_SystemIntegrityScanner.ps1'","'3' { '-OfferFixes'; '-LookbackDays'; '14' }","'5' { '-ClassicReview' }","'C' { '-Comprehensive' }") {
+    if (!$launcher.Contains($route)) {throw "Missing classic menu route $route"}
+}
+$launcherAst=[Management.Automation.Language.Parser]::ParseInput($launcher,[ref]$null,[ref]$null)
+$select=$launcherAst.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-ToolSelection'},$true)
+. ([scriptblock]::Create($select.Extent.Text))
+$toolNumbers=@('1','2','3','4','5')
+if ((@(Get-ToolSelection '3,5') -join ',') -ne '3,5' -or (@(Get-ToolSelection 'A') -join ',') -ne '1,2,3,4,5' -or (@(Get-ToolSelection 'C') -join ',') -ne 'C') {throw 'Unexpected classic launcher selection'}
+$rejected=$false; try { Get-ToolSelection '3,9' | Out-Null } catch { $rejected=$true }; if (!$rejected) {throw 'Invalid mixed tool selection was accepted'}
+Write-Host 'PASS old five-tool menu, multi-select, combined fallback, and invalid number handling'
 $path=Join-Path $root 'scripts\PostScam_SystemIntegrityScanner.ps1'
 $tree=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
 $node=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Show-PostScamFixes'},$true)
@@ -107,3 +116,14 @@ Open-LiveHostsFile -Directory $PSScriptRoot
 $expectedHosts=Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
 if ($script:backedUp -ne $expectedHosts -or $script:editor -ne (Join-Path $env:SystemRoot 'System32\notepad.exe') -or $script:editorArgs -ne ('"{0}"' -f $expectedHosts) -or $script:editorVerb -ne 'RunAs') { throw 'The hosts action did not back up and open the exact live Windows hosts file with elevation' }
 Write-Host 'PASS live hosts file backed up and opened with elevated Notepad; no automated edit'
+
+foreach ($name in 'Get-CompuTekRunMruSeverity','Test-CompuTekClickFixMaintenanceTask','Test-CompuTekScreenConnectStagingArtifact') {
+    $fn=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+foreach ($command in 'powershell.exe','cmd.exe','notepad.exe','https://example.invalid','msiexec.exe /x {00000000-0000-0000-0000-000000000000}') { if (Get-CompuTekRunMruSeverity $command) {throw 'Benign Run dialog entry flagged'} }
+if ((Get-CompuTekRunMruSeverity 'powershell.exe -EncodedCommand QUJDREVGR0hJSktM') -ne 'High' -or (Get-CompuTekRunMruSeverity 'mshta.exe https://example.invalid/test.hta') -ne 'High' -or (Get-CompuTekRunMruSeverity 'powershell.exe -WindowStyle Hidden -File C:\Temp\review.ps1') -ne 'Medium') {throw 'ClickFix behavior not detected'}
+if (!(Test-CompuTekClickFixMaintenanceTask ([pscustomobject]@{ArtifactType='ScheduledTask';Name='PDFViewerMaintenance';CommandLine='powershell -File C:\Users\Fixture\AppData\Local\PDFViewer\maintenance\maintenance.ps1'}))) {throw 'Campaign task not detected'}
+if (Test-CompuTekClickFixMaintenanceTask ([pscustomobject]@{ArtifactType='ScheduledTask';Name='PDFViewerMaintenance';CommandLine='C:\Program Files\Vendor\update.exe'})) {throw 'Generic task name alone was flagged'}
+if (!(Test-CompuTekScreenConnectStagingArtifact 'C:\Users\Fixture\Documents\ScreenConnect\Temp\WindowsSecurity_PIN.exe') -or (Test-CompuTekScreenConnectStagingArtifact 'C:\Windows\System32\WindowsSecurity_PIN.exe') -or (Test-CompuTekScreenConnectStagingArtifact 'C:\Users\Fixture\Documents\ScreenConnect\Temp\WindowsUpdate.exe')) {throw 'ScreenConnect transfer detection is not scoped to exact campaign artifacts'}
+Write-Host 'PASS ClickFix RunMRU behavior, correlated maintenance task, exact ScreenConnect transfer artifact and benign negatives'
